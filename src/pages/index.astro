@@ -5,23 +5,53 @@ import SectionLabel from '../components/SectionLabel.astro';
 import ProjectList from '../components/ProjectList.astro';
 import PostList from '../components/PostList.astro';
 import FormattedDate from '../components/FormattedDate.astro';
-import { getNow, getPosts, getProjects } from '../lib/collections';
+import TagCloud from '../components/TagCloud.astro';
+import {
+  getNow,
+  getPostsByLastMod,
+  getProjects,
+  getProjectTopics,
+  getTagCloud,
+  getWorkshopTopics,
+} from '../lib/collections';
 
-const [now, projects, posts] = await Promise.all([getNow(), getProjects(), getPosts()]);
+const [now, allProjects, postsByLastMod, projectTopics, workshopTopics, tagCloud] = await Promise.all([
+  getNow(),
+  getProjects(),
+  getPostsByLastMod(),
+  getProjectTopics(),
+  getWorkshopTopics(),
+  getTagCloud(),
+]);
+
 const { Content: NowContent } = await render(now);
-const latest = posts.slice(0, 5);
+const activeProjects = allProjects.filter((p) => p.data.status === 'active');
+const featuredProjects = activeProjects.length > 0 ? activeProjects : allProjects;
+const latestEdits = postsByLastMod.filter((p) => !p.data.archived).slice(0, 10);
 ---
 
 <Base>
   <section class="hero" aria-labelledby="intro">
     <div class="wrap">
-      <p class="kicker mono">Field notes — Huy Le</p>
+      <p class="kicker mono">HUY LE /</p>
       <h1 id="intro" class="hero__title">
-        Huy Le builds <em>hardware</em> and <em>software</em>, and keeps a notebook of both.
+        Welcome to my <em>blog</em>!
       </h1>
-      <p class="hero__lede">
-        Circuits on the bench, code in the terminal, and the occasional write-up when something works (or doesn't).
-      </p>
+      <div class="hero__intro">
+        <p>
+          Here, you’ll find posts on lessons I’ve learned, the things I find interesting, and what I am working on.
+          Although I am not much of a writer (really, it takes me a very long time to put together a post), it is an
+          attempt to track my thoughts and share learnings through the years.
+        </p>
+        <p>
+          Although my interest is wide, you will most likely find content regarding <strong>software</strong> and{' '}
+          <strong>hardware development</strong> on this blog.
+        </p>
+        <p>
+          Feel free to scan around! If there is anything that may interest you, or if you have any questions, please
+          feel free to reach out to me. Wanna know more about me? <a href="/about/">Find out a little more here.</a>
+        </p>
+      </div>
     </div>
   </section>
 
@@ -33,17 +63,53 @@ const latest = posts.slice(0, 5);
     </div>
   </section>
 
-  <section class="wrap section" aria-labelledby="projects-title">
-    <SectionLabel n="02" label="Projects" id="projects-title" href="/projects/" linkLabel="Index" />
+  <section class="wrap section" aria-labelledby="active-projects-title">
+    <SectionLabel n="02" label="Active Projects" id="active-projects-title" href="/projects/" linkLabel="All projects" />
     <div class="section__body">
-      <ProjectList projects={projects} />
+      <p class="section__sub mono muted">Showing current active projects &amp; topic notebooks</p>
+      <ProjectList projects={featuredProjects} />
+      <div class="topic-bar" aria-label="Project and workshop topics">
+        {
+          projectTopics.map((topic) => (
+            <a class="topic-pill mono" href={`/projects/${topic.slug}/`}>
+              {topic.name} <span class="muted">({topic.count})</span>
+            </a>
+          ))
+        }
+        {
+          workshopTopics.map((topic) => (
+            <a class="topic-pill mono" href={`/workshop/${topic.slug}/`}>
+              {topic.name} <span class="muted">({topic.count})</span>
+            </a>
+          ))
+        }
+      </div>
     </div>
   </section>
 
-  <section class="wrap section" aria-labelledby="writing-title">
-    <SectionLabel n="03" label="Writing" id="writing-title" href="/posts/" linkLabel="Archive" />
+  <section class="wrap section" aria-labelledby="latest-edits-title">
+    <SectionLabel n="03" label="Latest Edits" id="latest-edits-title" href="/posts/" linkLabel="All posts" />
     <div class="section__body">
-      {latest.length > 0 ? <PostList posts={latest} /> : <p class="muted">Nothing published yet.</p>}
+      <p class="section__sub mono muted">Showing last edited date</p>
+      {
+        latestEdits.length > 0 ? (
+          <PostList posts={latestEdits} dateMode="lastmod" showSummary showTags showReadMore />
+        ) : (
+          <p class="muted">Nothing published yet.</p>
+        )
+      }
+      <p class="section__foot mono">
+        <a href="/posts/">Browse all {postsByLastMod.length} posts →</a>
+        <span class="sep" aria-hidden="true">·</span>
+        <a href="/archive/">Full archive →</a>
+      </p>
+    </div>
+  </section>
+
+  <section class="wrap section" aria-labelledby="tags-title">
+    <SectionLabel n="04" label="Tags" id="tags-title" href="/tags/" linkLabel="All tags" />
+    <div class="section__body">
+      <TagCloud tags={tagCloud} />
     </div>
   </section>
 </Base>

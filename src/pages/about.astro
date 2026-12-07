@@ -3,22 +3,44 @@ import Base from '../layouts/Base.astro';
 import { GITHUB_URL } from '../consts';
 ---
 
-<Base title="About" description="About Huy Le, a builder of hardware and software.">
+<Base title="About" description="About Huy Le — believer, learner, and builder of hardware and software.">
   <header class="wrap page-head">
-    <p class="kicker mono">04 — About</p>
+    <p class="kicker mono">About</p>
     <h1 class="page-head__title">About</h1>
   </header>
   <section class="wrap section" aria-label="About Huy Le">
     <div class="section__body section__body--full prose prose--lead">
       <p>
-        I'm Huy Le. I build things on both sides of the hardware/software line: boards and bench instruments, the
-        firmware that runs on them, and the tools and infrastructure around them.
+        I am a believer and a learner. I have a growing family and am grateful for it — we have one little girl and
+        another coming! In my past life, I spent my days guiding our youth groups, and through that, I have come to find
+        God an integral part of my life. He is the source for my energy, joy and peace.
       </p>
       <p>
-        This site is my public notebook: a <a href="/now/">Now</a> snapshot, an index of <a href="/projects/">projects</a>,
-        and occasional <a href="/posts/">writing</a>. Placeholder copy; a proper introduction is coming.
+        Other things that excite me is the world we live in. It is full of things to learn and share. I am not afraid to
+        admit what I don’t know and I get excited to learn from my mistakes; albeit rather imperfectly, I am trying each
+        day.
       </p>
-      <p>Code lives on <a href={GITHUB_URL} rel="me">GitHub</a>.</p>
+      <p>Here is a small wish-list of things that I want to get good at:</p>
+      <ul>
+        <li>Deeper knowledge of my faith</li>
+        <li>Open-source software and development</li>
+        <li>Microcontrollers, PX4, ROS</li>
+        <li>A little woodworking here and there</li>
+      </ul>
+      <p>
+        By no means is this comprehensive, but these are some of the things that are running through my mind as of{' '}
+        <strong>10/24/2022</strong>. It will inevitably change over time!
+      </p>
+      <p>
+        Other than that, I finished school, have a growing family, work my daily job, renovate our house for the little
+        ones to run around, and dive into my wish-list in my down-time.
+      </p>
+      <p>This blog was created to keep track of all my learnings, thoughts, and ideas.</p>
+      <hr />
+      <p class="mono muted">
+        See what I’m up to right <a href="/now/">Now</a>, browse <a href="/projects/">Projects</a> and{' '}
+        <a href="/posts/">Posts</a>, or find code on <a href={GITHUB_URL} rel="me">GitHub</a>.
+      </p>
     </div>
   </section>
 </Base>

@@ -1,0 +1,35 @@
+---
+import Base from '../../layouts/Base.astro';
+import SectionLabel from '../../components/SectionLabel.astro';
+import PostList from '../../components/PostList.astro';
+import { getAdventurePosts, getAdventureTopics } from '../../lib/collections';
+
+const [posts, topics] = await Promise.all([getAdventurePosts(), getAdventureTopics()]);
+---
+
+<Base title="Adventures" description="Outdoor trips, national parks, and photography notes by Huy Le.">
+  <header class="wrap page-head">
+    <p class="kicker mono">Adventures</p>
+    <h1 class="page-head__title">Adventures</h1>
+    <p class="page-head__lede">
+      Trips, national parks, mountains, and photography notes from over the years.
+    </p>
+    {
+      topics.length > 0 && (
+        <div class="topic-bar" aria-label="Adventure topics">
+          {topics.map((t) => (
+            <a class="topic-pill mono" href={`/adventures/${t.slug}/`}>
+              {t.name} <span class="muted">({t.count})</span>
+            </a>
+          ))}
+        </div>
+      )
+    }
+  </header>
+  <section class="wrap section" aria-labelledby="adventures-list">
+    <SectionLabel n={String(posts.length).padStart(2, '0')} label="Stories" id="adventures-list" />
+    <div class="section__body">
+      <PostList posts={posts} showSummary showTags />
+    </div>
+  </section>
+</Base>

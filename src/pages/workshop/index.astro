@@ -1,0 +1,43 @@
+---
+import Base from '../../layouts/Base.astro';
+import SectionLabel from '../../components/SectionLabel.astro';
+import PostList from '../../components/PostList.astro';
+import { getWorkshopTopics } from '../../lib/collections';
+
+const topics = await getWorkshopTopics();
+---
+
+<Base title="Workshop" description="3D printers, K40 laser, CNC, and workshop build logs by Huy Le.">
+  <header class="wrap page-head">
+    <p class="kicker mono">Workshop</p>
+    <h1 class="page-head__title">Workshop</h1>
+    <p class="page-head__lede">
+      Build logs, upgrades, and calibration notes for 3D printers, K40 laser, and CNC machines.
+    </p>
+    <div class="topic-bar" aria-label="Workshop topics">
+      {
+        topics.map((t) => (
+          <a class="topic-pill mono" href={`/workshop/${t.slug}/`}>
+            {t.name} <span class="muted">({t.count})</span>
+          </a>
+        ))
+      }
+    </div>
+  </header>
+  {
+    topics.map((topic, i) => (
+      <section class="wrap section" aria-labelledby={`ws-${topic.slug}`}>
+        <SectionLabel
+          n={String(i + 1).padStart(2, '0')}
+          label={topic.name}
+          id={`ws-${topic.slug}`}
+          href={`/workshop/${topic.slug}/`}
+          linkLabel={`${topic.count} ${topic.count === 1 ? 'note' : 'notes'}`}
+        />
+        <div class="section__body">
+          <PostList posts={topic.items} dateMode="lastmod" showSummary />
+        </div>
+      </section>
+    ))
+  }
+</Base>

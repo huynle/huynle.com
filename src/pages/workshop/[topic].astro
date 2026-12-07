@@ -1,0 +1,36 @@
+---
+import Base from '../../layouts/Base.astro';
+import SectionLabel from '../../components/SectionLabel.astro';
+import PostList from '../../components/PostList.astro';
+import { getWorkshopTopics, type PostEntry } from '../../lib/collections';
+import type { TaxonomyGroup } from '../../lib/content';
+
+export async function getStaticPaths() {
+  const topics = await getWorkshopTopics();
+  return topics.map((topic) => ({ params: { topic: topic.slug }, props: { topic } }));
+}
+
+interface Props {
+  topic: TaxonomyGroup<PostEntry>;
+}
+
+const { topic } = Astro.props;
+---
+
+<Base title={`${topic.name} · Workshop`} description={`Workshop notes filed under ${topic.name}.`}>
+  <header class="wrap page-head">
+    <p class="kicker mono">
+      <a href="/workshop/">Workshop</a> <span class="sep" aria-hidden="true">/</span> {topic.name}
+    </p>
+    <h1 class="page-head__title">{topic.name}</h1>
+    <p class="page-head__lede">
+      {topic.count} {topic.count === 1 ? 'note' : 'notes'} filed under {topic.name}.
+    </p>
+  </header>
+  <section class="wrap section" aria-labelledby="ws-topic-posts">
+    <SectionLabel n={String(topic.count).padStart(2, '0')} label="Entries" id="ws-topic-posts" />
+    <div class="section__body">
+      <PostList posts={topic.items} dateMode="lastmod" showSummary showTags />
+    </div>
+  </section>
+</Base>

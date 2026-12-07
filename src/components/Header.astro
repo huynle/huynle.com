@@ -1,8 +1,33 @@
 ---
 import { NAV } from '../consts';
+import { getAdventureTopics, getProjectTopics, getWorkshopTopics } from '../lib/collections';
+
+const [adventureTopics, projectTopics, workshopTopics] = await Promise.all([
+  getAdventureTopics(),
+  getProjectTopics(),
+  getWorkshopTopics(),
+]);
 
 const path = Astro.url.pathname;
-const isCurrent = (href: string) => path === href || path.startsWith(href);
+const isCurrent = (href: string) => path === href || (href !== '/' && path.startsWith(href));
+
+const dropdowns = [
+  {
+    label: 'Adventures',
+    allHref: '/adventures/',
+    items: adventureTopics.map((t) => ({ label: t.name, href: `/adventures/${t.slug}/`, count: t.count })),
+  },
+  {
+    label: 'Projects',
+    allHref: '/projects/',
+    items: projectTopics.map((t) => ({ label: t.name, href: `/projects/${t.slug}/`, count: t.count })),
+  },
+  {
+    label: 'Workshop',
+    allHref: '/workshop/',
+    items: workshopTopics.map((t) => ({ label: t.name, href: `/workshop/${t.slug}/`, count: t.count })),
+  },
+];
 ---
 
 <header class="site-header">
@@ -13,8 +38,37 @@ const isCurrent = (href: string) => path === href || path.startsWith(href);
     <nav aria-label="Primary">
       <ul class="nav">
         {
+          dropdowns.map((menu) => (
+            <li class="nav-item">
+              <details class="nav-dropdown">
+                <summary
+                  class:list={['nav-dropdown__trigger', { 'is-current': isCurrent(menu.allHref) }]}
+                >
+                  {menu.label}
+                  <span class="nav-dropdown__caret" aria-hidden="true">▾</span>
+                </summary>
+                <ul class="nav-dropdown__menu">
+                  <li>
+                    <a href={menu.allHref} aria-current={path === menu.allHref ? 'page' : undefined}>
+                      All {menu.label}
+                    </a>
+                  </li>
+                  {menu.items.map((item) => (
+                    <li>
+                      <a href={item.href} aria-current={isCurrent(item.href) ? 'page' : undefined}>
+                        <span>{item.label}</span>
+                        <span class="nav-dropdown__count">{item.count}</span>
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            </li>
+          ))
+        }
+        {
           NAV.map(({ href, label }) => (
-            <li>
+            <li class="nav-item">
               <a href={href} aria-current={isCurrent(href) ? 'page' : undefined}>
                 {label}
               </a>
@@ -25,3 +79,30 @@ const isCurrent = (href: string) => path === href || path.startsWith(href);
     </nav>
   </div>
 </header>
+
+<script is:inline>
+  (() => {
+    const menus = Array.from(document.querySelectorAll('details.nav-dropdown'));
+    if (!menus.length) return;
+    menus.forEach((menu) => {
+      menu.addEventListener('toggle', () => {
+        if (!menu.open) return;
+        menus.forEach((other) => {
+          if (other !== menu) other.open = false;
+        });
+      });
+    });
+    document.addEventListener('click', (event) => {
+      menus.forEach((menu) => {
+        if (menu.open && !menu.contains(event.target)) menu.open = false;
+      });
+    });
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') {
+        menus.forEach((menu) => {
+          menu.open = false;
+        });
+      }
+    });
+  })();
+</script>

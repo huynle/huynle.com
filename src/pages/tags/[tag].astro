@@ -1,0 +1,36 @@
+---
+import Base from '../../layouts/Base.astro';
+import SectionLabel from '../../components/SectionLabel.astro';
+import PostList from '../../components/PostList.astro';
+import { getTags, type PostEntry } from '../../lib/collections';
+import type { TaxonomyGroup } from '../../lib/content';
+
+export async function getStaticPaths() {
+  const tags = await getTags();
+  return tags.map((tag) => ({ params: { tag: tag.slug }, props: { tag } }));
+}
+
+interface Props {
+  tag: TaxonomyGroup<PostEntry>;
+}
+
+const { tag } = Astro.props;
+---
+
+<Base title={`#${tag.name} · Tags`} description={`Posts tagged #${tag.name} on huynle.com.`}>
+  <header class="wrap page-head">
+    <p class="kicker mono">
+      <a href="/tags/">Tags</a> <span class="sep" aria-hidden="true">/</span> #{tag.name}
+    </p>
+    <h1 class="page-head__title">#{tag.name}</h1>
+    <p class="page-head__lede">
+      {tag.count} {tag.count === 1 ? 'post' : 'posts'} tagged #{tag.name}.
+    </p>
+  </header>
+  <section class="wrap section" aria-labelledby="tag-posts">
+    <SectionLabel n={String(tag.count).padStart(2, '0')} label="Entries" id="tag-posts" />
+    <div class="section__body">
+      <PostList posts={tag.items} dateMode="lastmod" showSummary showTags />
+    </div>
+  </section>
+</Base>

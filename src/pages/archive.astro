@@ -1,0 +1,51 @@
+---
+import Base from '../layouts/Base.astro';
+import SectionLabel from '../components/SectionLabel.astro';
+import PostList from '../components/PostList.astro';
+import { getArchivedPosts, getPosts } from '../lib/collections';
+import { groupByYear } from '../lib/content';
+
+const [allPosts, archivedPosts] = await Promise.all([getPosts(), getArchivedPosts()]);
+const byYear = groupByYear(allPosts);
+---
+
+<Base title="Archive" description="Chronological archive and retired notes from huynle.com.">
+  <header class="wrap page-head">
+    <p class="kicker mono">Archive</p>
+    <h1 class="page-head__title">Archive</h1>
+    <p class="page-head__lede">
+      {allPosts.length} published entries across {byYear.length} years, plus outdated notes kept for historical
+      reference.
+    </p>
+  </header>
+
+  {
+    archivedPosts.length > 0 && (
+      <section class="wrap section" aria-labelledby="retired-notes">
+        <SectionLabel
+          n={String(archivedPosts.length).padStart(2, '0')}
+          label="Archived / Outdated"
+          id="retired-notes"
+        />
+        <div class="section__body">
+          <PostList posts={archivedPosts} showSummary />
+        </div>
+      </section>
+    )
+  }
+
+  {
+    byYear.map(({ year, items }) => (
+      <section class="wrap section" aria-labelledby={`year-${year}`}>
+        <SectionLabel
+          n={String(year)}
+          label={`${items.length} ${items.length === 1 ? 'entry' : 'entries'}`}
+          id={`year-${year}`}
+        />
+        <div class="section__body">
+          <PostList posts={items} />
+        </div>
+      </section>
+    ))
+  }
+</Base>

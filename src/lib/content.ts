@@ -14,6 +14,16 @@ export function byDateDesc(
   return diff !== 0 ? diff : a.id.localeCompare(b.id);
 }
 
+/** Most recently edited first (`lastmod ?? date`); ties broken by `date` desc, then `id`. */
+export function byLastModDesc(
+  a: { id: string; data: { date: Date; lastmod?: Date } },
+  b: { id: string; data: { date: Date; lastmod?: Date } },
+): number {
+  const aTime = (a.data.lastmod ?? a.data.date).getTime();
+  const bTime = (b.data.lastmod ?? b.data.date).getTime();
+  return bTime - aTime || b.data.date.getTime() - a.data.date.getTime() || a.id.localeCompare(b.id);
+}
+
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 /** "20 Oct 2026", always in UTC so builds don't depend on the machine's time zone. */
@@ -49,4 +59,90 @@ export function byProjectOrder(
     b.data.updated.getTime() - a.data.updated.getTime() ||
     a.id.localeCompare(b.id)
   );
+}
+
+/** Normalize a topic or tag name into a clean lowercase URL slug. */
+export function slugifyTopic(name: string): string {
+  return name
+    .toLowerCase()
+    .trim()
+    .replace(/[_\s]+/g, '-')
+    .replace(/[^a-z0-9-]+/g, '-')
+    .replace(/-{2,}/g, '-')
+    .replace(/^-|-$/g, '');
+}
+
+export interface TaxonomyGroup<T> {
+  name: string;
+  slug: string;
+  count: number;
+  items: T[];
+}
+
+/** Group entries by a multi-valued taxonomy extractor; sorted alphabetically by display name. */
+export function groupTaxonomy<T>(entries: T[], extract: (item: T) => string[]): TaxonomyGroup<T>[] {
+  const bySlug = new Map<string, TaxonomyGroup<T>>();
+  for (const entry of entries) {
+    const seen = new Set<string>();
+    for (const raw of extract(entry)) {
+      const name = raw.trim();
+      const slug = slugifyTopic(name);
+      if (!slug || seen.has(slug)) continue;
+      seen.add(slug);
+      const existing = bySlug.get(slug);
+      if (existing) {
+        existing.items.push(entry);
+        existing.count++;
+      } else {
+        bySlug.set(slug, { name, slug, count: 1, items: [entry] });
+      }
+    }
+  }
+  return [...bySlug.values()].sort((a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }));
+}
+
+export interface TagCloudItem {
+  name: string;
+  slug: string;
+  count: number;
+  sizeRem: number;
+}
+
+/** Logarithmic tag-cloud sizing matching the old Hugo hizzle tagcloud, sorted alphabetically. */
+export function computeTagCloud(
+  groups: Pick<TaxonomyGroup<unknown>, 'name' | 'slug' | 'count'>[],
+  minRem = 0.84,
+  maxRem = 1.32,
+): TagCloudItem[] {
+  if (groups.length === 0) return [];
+  const counts = groups.map((g) => g.count);
+  const min = Math.min(...counts);
+  const max = Math.max(...counts) + 1;
+  const logMin = Math.log(min);
+  const logSpan = Math.log(max) - logMin;
+
+  return groups.map((g) => {
+    const weight = logSpan > 0 ? (Math.log(g.count) - logMin) / logSpan : 0;
+    const sizeRem = Number((minRem + (maxRem - minRem) * weight).toFixed(3));
+    return { name: g.name, slug: g.slug, count: g.count, sizeRem };
+  });
+}
+
+export interface YearGroup<T> {
+  year: number;
+  items: T[];
+}
+
+/** Group entries by UTC year descending (assumes entries are already sorted within each year). */
+export function groupByYear<T extends { data: { date: Date } }>(entries: T[]): YearGroup<T>[] {
+  const map = new Map<number, T[]>();
+  for (const entry of entries) {
+    const year = entry.data.date.getUTCFullYear();
+    const list = map.get(year);
+    if (list) list.push(entry);
+    else map.set(year, [entry]);
+  }
+  return [...map.entries()]
+    .sort((a, b) => b[0] - a[0])
+    .map(([year, items]) => ({ year, items }));
 }

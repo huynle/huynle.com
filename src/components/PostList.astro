@@ -1,29 +1,61 @@
 ---
 import type { CollectionEntry } from 'astro:content';
+import { slugifyTopic } from '../lib/content';
 import FormattedDate from './FormattedDate.astro';
 
 interface Props {
   posts: CollectionEntry<'posts'>[];
   showSummary?: boolean;
+  showTags?: boolean;
+  showReadMore?: boolean;
+  dateMode?: 'date' | 'lastmod';
 }
-const { posts, showSummary = false } = Astro.props;
+const {
+  posts,
+  showSummary = false,
+  showTags = false,
+  showReadMore = false,
+  dateMode = 'date',
+} = Astro.props;
 ---
 
 <ol class="index-list post-list">
   {
-    posts.map((post) => (
-      <li class="post-row">
-        <span class="post-row__date mono muted">
-          <FormattedDate date={post.data.date} />
-        </span>
-        <div>
-          <h3 class="post-row__title">
-            <a href={`/posts/${post.id}/`}>{post.data.title}</a>
-            {post.data.draft && <span class="tag tag--draft">draft</span>}
-          </h3>
-          {showSummary && <p class="post-row__summary">{post.data.summary}</p>}
-        </div>
-      </li>
-    ))
+    posts.map((post) => {
+      const displayDate = dateMode === 'lastmod' ? (post.data.lastmod ?? post.data.date) : post.data.date;
+      return (
+        <li class="post-row">
+          <span class="post-row__date mono muted">
+            <FormattedDate date={displayDate} />
+          </span>
+          <div>
+            <h3 class="post-row__title">
+              <a href={`/posts/${post.id}/`}>{post.data.title}</a>
+              {post.data.draft && <span class="tag tag--draft">draft</span>}
+              {post.data.archived && <span class="tag tag--archived">archived</span>}
+            </h3>
+            {showSummary && <p class="post-row__summary">{post.data.summary}</p>}
+            {showTags && post.data.tags.length > 0 && (
+              <ul class="post-row__tags" aria-label="Tags">
+                {post.data.tags.slice(0, 5).map((t) => (
+                  <li>
+                    <a class="tag tag--link" href={`/tags/${slugifyTopic(t)}/`}>
+                      #{t}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {showReadMore && (
+              <p class="post-row__more mono">
+                <a href={`/posts/${post.id}/`}>
+                  Read more <span aria-hidden="true">→</span>
+                </a>
+              </p>
+            )}
+          </div>
+        </li>
+      );
+    })
   }
 </ol>

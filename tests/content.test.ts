@@ -1,5 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { byDateDesc, byProjectOrder, formatDate, isoDate, isPublished, readingTime } from '../src/lib/content';
+import {
+  byDateDesc,
+  byLastModDesc,
+  byProjectOrder,
+  computeTagCloud,
+  formatDate,
+  groupByYear,
+  groupTaxonomy,
+  isoDate,
+  isPublished,
+  readingTime,
+  slugifyTopic,
+} from '../src/lib/content';
 
 describe('isPublished', () => {
   it('keeps drafts out of production builds', () => {
@@ -29,6 +41,21 @@ describe('byDateDesc', () => {
       { id: 'a', data: { date: d } },
     ];
     expect([...items].sort(byDateDesc).map((i) => i.id)).toEqual(['a', 'b']);
+  });
+});
+
+describe('byLastModDesc', () => {
+  it('prefers lastmod over date and falls back to date', () => {
+    const items = [
+      { id: 'old-edited-recently', data: { date: new Date('2020-01-01'), lastmod: new Date('2025-01-01') } },
+      { id: 'newer-unedited', data: { date: new Date('2024-06-01') } },
+      { id: 'oldest', data: { date: new Date('2019-01-01') } },
+    ];
+    expect([...items].sort(byLastModDesc).map((i) => i.id)).toEqual([
+      'old-edited-recently',
+      'newer-unedited',
+      'oldest',
+    ]);
   });
 });
 
@@ -75,6 +102,57 @@ describe('byProjectOrder', () => {
       'active-old',
       'paused',
       'shipped-new',
+    ]);
+  });
+});
+
+describe('slugifyTopic', () => {
+  it('normalizes spaces, underscores, and punctuation to lowercase kebab slugs', () => {
+    expect(slugifyTopic('3D Printers')).toBe('3d-printers');
+    expect(slugifyTopic('K40 Laser')).toBe('k40-laser');
+    expect(slugifyTopic('ham_radio')).toBe('ham-radio');
+    expect(slugifyTopic('power supply')).toBe('power-supply');
+  });
+});
+
+describe('groupTaxonomy', () => {
+  it('groups by normalized slug, deduplicates within an entry, and sorts alphabetically', () => {
+    const entries = [
+      { id: '1', topics: ['Homelab', 'homelab', 'Ham Radio'] },
+      { id: '2', topics: ['homelab', '3D Printers'] },
+    ];
+    const groups = groupTaxonomy(entries, (e) => e.topics);
+    expect(groups.map((g) => [g.slug, g.count])).toEqual([
+      ['3d-printers', 1],
+      ['ham-radio', 1],
+      ['homelab', 2],
+    ]);
+  });
+});
+
+describe('computeTagCloud', () => {
+  it('scales higher-count tags larger than lower-count tags logarithmically', () => {
+    const cloud = computeTagCloud([
+      { name: 'rare', slug: 'rare', count: 1 },
+      { name: 'common', slug: 'common', count: 5 },
+    ]);
+    expect(cloud[0].sizeRem).toBeLessThan(cloud[1].sizeRem);
+    expect(cloud[0].sizeRem).toBeGreaterThanOrEqual(0.84);
+    expect(cloud[1].sizeRem).toBeLessThanOrEqual(1.32);
+  });
+});
+
+describe('groupByYear', () => {
+  it('groups entries by UTC year descending', () => {
+    const entries = [
+      { id: 'a', data: { date: new Date('2024-12-01T00:00:00Z') } },
+      { id: 'b', data: { date: new Date('2024-01-15T00:00:00Z') } },
+      { id: 'c', data: { date: new Date('2022-05-01T00:00:00Z') } },
+    ];
+    const grouped = groupByYear(entries);
+    expect(grouped.map((g) => [g.year, g.items.length])).toEqual([
+      [2024, 2],
+      [2022, 1],
     ]);
   });
 });

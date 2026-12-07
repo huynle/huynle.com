@@ -2,21 +2,32 @@
 import Base from '../../layouts/Base.astro';
 import SectionLabel from '../../components/SectionLabel.astro';
 import PostList from '../../components/PostList.astro';
-import { getPosts } from '../../lib/collections';
+import { getPostsByLastMod } from '../../lib/collections';
 
-const posts = await getPosts();
+const posts = await getPostsByLastMod();
 ---
 
-<Base title="Writing" description="Notes and write-ups by Huy Le on hardware and software projects.">
+<Base title="Posts" description="All posts, project notes, workshop logs, wiki references, and adventures by Huy Le.">
   <header class="wrap page-head">
-    <p class="kicker mono">03 — Writing</p>
-    <h1 class="page-head__title">Writing</h1>
-    <p class="page-head__lede">Longer notes from the bench and the terminal. Also available as <a href="/rss.xml">RSS</a>.</p>
+    <p class="kicker mono">Posts</p>
+    <h1 class="page-head__title">Posts</h1>
+    <p class="page-head__lede">
+      Notes and write-ups from the bench, workshop, terminal, and trail — ordered by last edited date. Also available as{' '}
+      <a href="/rss.xml">RSS</a> or chronologically in the <a href="/archive/">Archive</a>.
+    </p>
+    <div class="topic-bar" aria-label="Browse by section">
+      <a class="topic-pill mono" href="/projects/">Projects</a>
+      <a class="topic-pill mono" href="/workshop/">Workshop</a>
+      <a class="topic-pill mono" href="/adventures/">Adventures</a>
+      <a class="topic-pill mono" href="/wiki/">Wiki</a>
+      <a class="topic-pill mono" href="/tags/">Tags</a>
+      <a class="topic-pill mono" href="/archive/">Archive</a>
+    </div>
   </header>
   <section class="wrap section" aria-labelledby="all-posts">
-    <SectionLabel n={String(posts.length).padStart(2, '0')} label="Entries" id="all-posts" />
+    <SectionLabel n={String(posts.length).padStart(2, '0')} label="All entries" id="all-posts" />
     <div class="section__body">
-      <PostList posts={posts} showSummary />
+      <PostList posts={posts} dateMode="lastmod" showSummary showTags />
     </div>
   </section>
 </Base>

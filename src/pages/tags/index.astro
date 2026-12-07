@@ -1,0 +1,22 @@
+---
+import Base from '../../layouts/Base.astro';
+import SectionLabel from '../../components/SectionLabel.astro';
+import TagCloud from '../../components/TagCloud.astro';
+import { getTagCloud } from '../../lib/collections';
+
+const tags = await getTagCloud();
+---
+
+<Base title="Tags" description="Browse all tags across huynle.com.">
+  <header class="wrap page-head">
+    <p class="kicker mono">Tags</p>
+    <h1 class="page-head__title">Tags</h1>
+    <p class="page-head__lede">{tags.length} tags across projects, workshop logs, wiki notes, and adventures.</p>
+  </header>
+  <section class="wrap section" aria-labelledby="tag-cloud-all">
+    <SectionLabel n={String(tags.length).padStart(2, '0')} label="Cloud" id="tag-cloud-all" />
+    <div class="section__body">
+      <TagCloud tags={tags} />
+    </div>
+  </section>
+</Base>

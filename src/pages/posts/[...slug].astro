@@ -3,7 +3,7 @@ import { render, type CollectionEntry } from 'astro:content';
 import Base from '../../layouts/Base.astro';
 import FormattedDate from '../../components/FormattedDate.astro';
 import { getPosts } from '../../lib/collections';
-import { readingTime } from '../../lib/content';
+import { isoDate, readingTime, slugifyTopic } from '../../lib/content';
 
 export async function getStaticPaths() {
   const posts = await getPosts();
@@ -17,23 +17,80 @@ interface Props {
 const { post } = Astro.props;
 const { Content } = await render(post);
 const minutes = readingTime(post.body ?? '');
+
+const sectionCrumb = (() => {
+  if (post.data.section === 'traveling') return { href: '/adventures/', label: 'Adventures' };
+  if (post.data.section === 'wiki') return { href: '/wiki/', label: 'Wiki' };
+  if (post.data.workshopTopics.length > 0) return { href: '/workshop/', label: 'Workshop' };
+  if (post.data.projectTopics.length > 0 || post.data.section === 'projs') {
+    return { href: '/projects/', label: 'Projects' };
+  }
+  return { href: '/posts/', label: 'Posts' };
+})();
+
+const hasDistinctLastMod =
+  post.data.lastmod && isoDate(post.data.lastmod) !== isoDate(post.data.date);
 ---
 
 <Base title={post.data.title} description={post.data.summary} type="article">
   <article class="wrap article">
     <header class="article__head">
       <p class="kicker mono">
-        <a href="/posts/">Writing</a> <span class="sep" aria-hidden="true">/</span>
-        <FormattedDate date={post.data.date} /> <span class="sep" aria-hidden="true">·</span>
-        {minutes} min read
+        <a href={sectionCrumb.href}>{sectionCrumb.label}</a> <span class="sep" aria-hidden="true">/</span>
+        <FormattedDate date={post.data.date} />
+        {
+          hasDistinctLastMod && post.data.lastmod && (
+            <>
+              {' '}
+              <span class="sep" aria-hidden="true">·</span> edited <FormattedDate date={post.data.lastmod} />
+            </>
+          )
+        }
+        {' '}
+        <span class="sep" aria-hidden="true">·</span> {minutes} min read
       </p>
       <h1 class="article__title">{post.data.title}</h1>
       <p class="article__dek">{post.data.summary}</p>
       {
-        post.data.tags.length > 0 && (
-          <ul class="tags" aria-label="Tags">
+        post.data.archived && (
+          <p class="notice mono" role="note">
+            Archived note — kept for reference; some details may be outdated.
+          </p>
+        )
+      }
+      {
+        (post.data.projectTopics.length > 0 ||
+          post.data.workshopTopics.length > 0 ||
+          post.data.adventureTopics.length > 0 ||
+          post.data.tags.length > 0) && (
+          <ul class="tags" aria-label="Topics and tags">
+            {post.data.projectTopics.map((topic) => (
+              <li>
+                <a class="tag tag--topic" href={`/projects/${slugifyTopic(topic)}/`}>
+                  projects/{topic}
+                </a>
+              </li>
+            ))}
+            {post.data.workshopTopics.map((topic) => (
+              <li>
+                <a class="tag tag--topic" href={`/workshop/${slugifyTopic(topic)}/`}>
+                  workshop/{topic}
+                </a>
+              </li>
+            ))}
+            {post.data.adventureTopics.map((topic) => (
+              <li>
+                <a class="tag tag--topic" href={`/adventures/${slugifyTopic(topic)}/`}>
+                  adventures/{topic}
+                </a>
+              </li>
+            ))}
             {post.data.tags.map((t) => (
-              <li class="tag">#{t}</li>
+              <li>
+                <a class="tag tag--link" href={`/tags/${slugifyTopic(t)}/`}>
+                  #{t}
+                </a>
+              </li>
             ))}
           </ul>
         )
@@ -43,7 +100,8 @@ const minutes = readingTime(post.body ?? '');
       <Content />
     </div>
     <footer class="article__foot mono">
-      <a href="/posts/"><span aria-hidden="true">←</span> All writing</a>
+      <a href={sectionCrumb.href}><span aria-hidden="true">←</span> All {sectionCrumb.label.toLowerCase()}</a>
+      <a href="/posts/">All posts</a>
       <a href="/rss.xml">RSS</a>
     </footer>
   </article>

@@ -1,0 +1,25 @@
+---
+import Base from '../../layouts/Base.astro';
+import SectionLabel from '../../components/SectionLabel.astro';
+import PostList from '../../components/PostList.astro';
+import { getWikiPosts } from '../../lib/collections';
+
+const posts = await getWikiPosts();
+---
+
+<Base title="Wiki" description="Public reference notes and Zettelkasten entries on hardware, ham radio, Linux, and git.">
+  <header class="wrap page-head">
+    <p class="kicker mono">Wiki</p>
+    <h1 class="page-head__title">Wiki</h1>
+    <p class="page-head__lede">
+      Living reference notes on lab instruments, ham radio, embedded electronics, Linux, and developer tools — sorted by
+      last edited date.
+    </p>
+  </header>
+  <section class="wrap section" aria-labelledby="wiki-entries">
+    <SectionLabel n={String(posts.length).padStart(2, '0')} label="Notes" id="wiki-entries" />
+    <div class="section__body">
+      <PostList posts={posts} dateMode="lastmod" showSummary showTags />
+    </div>
+  </section>
+</Base>

@@ -1,0 +1,27 @@
+---
+import type { TagCloudItem } from '../lib/content';
+
+interface Props {
+  tags: TagCloudItem[];
+}
+
+const { tags } = Astro.props;
+---
+
+{
+  tags.length > 0 && (
+    <div class="tagcloud" role="list" aria-label="Tag cloud">
+      {tags.map((tag) => (
+        <a
+          role="listitem"
+          href={`/tags/${tag.slug}/`}
+          class="tagcloud__item"
+          style={`font-size: ${tag.sizeRem}rem;`}
+        >
+          {tag.name}
+          <sup class="tagcloud__count">{tag.count}</sup>
+        </a>
+      ))}
+    </div>
+  )
+}
