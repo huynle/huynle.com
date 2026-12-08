@@ -1492,6 +1492,23 @@ a:hover {
   background-color: var(--pre-bg) !important;
 }
 
+/* Shiki Dracula token colors. astro.config.mjs (shikiNoInlineStyle) turns Shiki's inline
+   style="color:#xxxxxx" into .sk-<hex> classes so code blocks work under style-src 'self'. */
+.astro-code .sk-f8f8f2 { color: #f8f8f2; }
+.astro-code .sk-6272a4 { color: #6272a4; }
+.astro-code .sk-8be9fd { color: #8be9fd; }
+.astro-code .sk-8be9fe { color: #8be9fe; }
+.astro-code .sk-bd93f9 { color: #bd93f9; }
+.astro-code .sk-ff79c6 { color: #ff79c6; }
+.astro-code .sk-ff5555 { color: #ff5555; }
+.astro-code .sk-ffb86c { color: #ffb86c; }
+.astro-code .sk-50fa7b { color: #50fa7b; }
+.astro-code .sk-f1fa8c { color: #f1fa8c; }
+.astro-code .sk-e9f284 { color: #e9f284; }
+.astro-code .sk-i { font-style: italic; }
+.astro-code .sk-b { font-weight: 700; }
+.astro-code .sk-u { text-decoration: underline; }
+
 /* ---------- Search modal & /search/ page ---------- */
 .search-modal {
   padding: 0;
