@@ -1,0 +1,49 @@
+---
+export interface TocHeading {
+  depth: number;
+  slug: string;
+  text: string;
+}
+
+interface Props {
+  headings: TocHeading[];
+  variant: 'inline' | 'rail';
+}
+
+const { headings, variant } = Astro.props;
+---
+
+{
+  headings.length >= 3 &&
+    (variant === 'inline' ? (
+      <details class="toc toc--inline">
+        <summary class="toc__summary">On this page ({headings.length})</summary>
+        <nav aria-label="Table of contents">
+          <ol class="toc__list">
+            {headings.map((h) => (
+              <li class:list={['toc__item', { 'toc__item--sub': h.depth >= 3 }]}>
+                <a class="toc__link" href={`#${h.slug}`}>
+                  {h.text}
+                </a>
+              </li>
+            ))}
+          </ol>
+        </nav>
+      </details>
+    ) : (
+      <aside class="toc toc--rail" aria-label="Table of contents">
+        <p class="toc__title">On this page</p>
+        <nav>
+          <ol class="toc__list">
+            {headings.map((h) => (
+              <li class:list={['toc__item', { 'toc__item--sub': h.depth >= 3 }]}>
+                <a class="toc__link" href={`#${h.slug}`} data-toc-link={h.slug}>
+                  {h.text}
+                </a>
+              </li>
+            ))}
+          </ol>
+        </nav>
+      </aside>
+    ))
+}

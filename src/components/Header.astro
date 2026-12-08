@@ -32,11 +32,59 @@ const dropdowns = [
 
 <header class="site-header">
   <div class="wrap site-header__inner">
+    <div class="site-header__utils">
+      <a
+        href="/search/"
+        class="header-action header-action--search"
+        data-search-open
+        aria-label="Search site"
+        title="Search (⌘K or /)"
+      >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="11" cy="11" r="8"></circle>
+          <path d="m21 21-4.3-4.3"></path>
+        </svg>
+        <span class="header-action__label">Search</span>
+        <kbd class="header-action__kbd" aria-hidden="true">/</kbd>
+      </a>
+      <button
+        class="header-action theme-toggle"
+        type="button"
+        aria-label="Toggle dark theme"
+        title="Toggle dark theme"
+        hidden
+      >
+        <svg class="theme-toggle__moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"></path>
+        </svg>
+        <svg class="theme-toggle__sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="4"></circle>
+          <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path>
+        </svg>
+      </button>
+      <button
+        class="header-action nav-toggle"
+        type="button"
+        aria-expanded="false"
+        aria-controls="primary-nav"
+        aria-label="Toggle navigation menu"
+      >
+        <svg class="nav-toggle__open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+          <path d="M4 7h16M4 12h16M4 17h16"></path>
+        </svg>
+        <svg class="nav-toggle__close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+          <path d="M6 6l12 12M18 6l-12 12"></path>
+        </svg>
+        <span class="nav-toggle__text">Menu</span>
+      </button>
+    </div>
+
     <a class="wordmark" href="/" aria-label="Huy Le, home">
       <img class="wordmark__logo" src="/img/favicon.png" alt="" width="100" height="100" />
       <span class="wordmark__name">Huy Le</span>
     </a>
-    <nav aria-label="Primary">
+
+    <nav id="primary-nav" class="site-nav" aria-label="Primary">
       <ul class="nav">
         {
           dropdowns.map((menu) => (
@@ -80,4 +128,3 @@ const dropdowns = [
     </nav>
   </div>
 </header>
-

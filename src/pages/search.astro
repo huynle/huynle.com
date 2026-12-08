@@ -1,0 +1,39 @@
+---
+import Base from '../layouts/Base.astro';
+---
+
+<Base title="Search" description="Search all posts, wiki notes, workshop guides, and projects on huynle.com.">
+  <section class="wrap page-head">
+    <p class="kicker mono">Site index</p>
+    <h1 class="page-head__title">Search</h1>
+    <p class="page-head__lede">
+      Filter posts, wiki notes, workshop logs, adventures, and tags. Tip: press <kbd>/</kbd> or <kbd>⌘K</kbd> from any page.
+    </p>
+  </section>
+
+  <section class="wrap section">
+    <div class="search-page__form">
+      <svg class="search-modal__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="11" cy="11" r="8"></circle>
+        <path d="m21 21-4.3-4.3"></path>
+      </svg>
+      <input
+        type="search"
+        id="search-page-input"
+        class="search-page__input"
+        placeholder="Type to search (e.g. klipper, homelab, zion, ft-857d)…"
+        autocomplete="off"
+        autofocus
+        aria-label="Search site"
+      />
+    </div>
+    <p id="search-page-status" class="search-page__status" aria-live="polite">Loading index…</p>
+    <ul id="search-page-results" class="search-page__results"></ul>
+    <noscript>
+      <p class="muted">
+        Search requires JavaScript. You can still browse everything via the <a href="/archive/">Archive</a>,{' '}
+        <a href="/tags/">Tags</a>, or <a href="/wiki/">Wiki</a>.
+      </p>
+    </noscript>
+  </section>
+</Base>

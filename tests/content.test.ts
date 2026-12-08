@@ -4,7 +4,9 @@ import {
   byLastModDesc,
   byProjectOrder,
   computeTagCloud,
+  extractSearchText,
   formatDate,
+  getAdjacentPosts,
   groupByYear,
   groupTaxonomy,
   isoDate,
@@ -82,6 +84,55 @@ describe('readingTime', () => {
     const words = Array.from({ length: 660 }, () => 'word').join(' ');
     const code = '```sh\n' + Array.from({ length: 500 }, () => 'x').join(' ') + '\n```';
     expect(readingTime(`# Title\n\n${words}\n\n${code}`)).toBe(3);
+  });
+});
+
+describe('extractSearchText', () => {
+  it('strips code fences, images, HTML tags, and markdown formatting', () => {
+    const md = '# Heading\n\nSee [Klipper](https://example.com) ![alt](pic.png) <b>bold</b>.\n```sh\necho secret\n```';
+    expect(extractSearchText(md)).toBe('Heading See Klipper bold .');
+  });
+
+  it('truncates cleanly on word boundaries', () => {
+    const text = Array.from({ length: 40 }, () => 'klipper').join(' ');
+    const out = extractSearchText(text, 40);
+    expect(out.length).toBeLessThanOrEqual(40);
+    expect(out.endsWith('klipper')).toBe(true);
+  });
+});
+
+describe('getAdjacentPosts', () => {
+  it('returns older (prev) and newer (next) posts within the same section', () => {
+    const posts = [
+      { id: 'w-new', data: { section: 'wiki' } },
+      { id: 'p-1', data: { section: 'projs' } },
+      { id: 'w-mid', data: { section: 'wiki' } },
+      { id: 'w-old', data: { section: 'wiki' } },
+    ];
+    expect(getAdjacentPosts(posts, 'w-mid')).toEqual({
+      next: posts[0],
+      prev: posts[3],
+    });
+    expect(getAdjacentPosts(posts, 'w-new')).toEqual({
+      next: null,
+      prev: posts[2],
+    });
+    expect(getAdjacentPosts(posts, 'w-old')).toEqual({
+      next: posts[2],
+      prev: null,
+    });
+  });
+
+  it('falls back to the full list when a post is alone in its section', () => {
+    const posts = [
+      { id: 'a', data: { section: 'wiki' } },
+      { id: 'solo', data: { section: 'general' } },
+      { id: 'b', data: { section: 'wiki' } },
+    ];
+    expect(getAdjacentPosts(posts, 'solo')).toEqual({
+      next: posts[0],
+      prev: posts[2],
+    });
   });
 });
 

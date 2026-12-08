@@ -9,10 +9,8 @@ adventureTopics:
 legacyPath: /traveling/sit_with_me_awhile.html
 ---
 
-<div style=text-align: center;>This is a self-picture from a morning hike in The Needles in Canyonlands National Park during sunrise.</div>
+This is a self-picture from a morning hike in The Needles in Canyonlands National Park during sunrise.
+
 <br />
 
-
 ![](../../../assets/legacy/img-0636-7-8.webp)
-
-

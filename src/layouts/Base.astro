@@ -2,8 +2,8 @@
 import '@fontsource/raleway/latin-400.css';
 import '@fontsource/raleway/latin-600.css';
 import '@fontsource/raleway/latin-700.css';
-import '@fontsource/merriweather/latin-300.css';
-import '@fontsource/merriweather/latin-300-italic.css';
+import '@fontsource/merriweather/latin-400.css';
+import '@fontsource/merriweather/latin-400-italic.css';
 import '@fontsource/merriweather/latin-700.css';
 import '@fontsource/ubuntu-mono/latin-400.css';
 import '@fontsource/ubuntu-mono/latin-700.css';
@@ -17,11 +17,20 @@ interface Props {
   description?: string;
   type?: 'website' | 'article';
   noindex?: boolean;
+  ogImage?: string;
 }
 
-const { title, description = SITE_DESCRIPTION, type = 'website', noindex = false } = Astro.props;
+const {
+  title,
+  description = SITE_DESCRIPTION,
+  type = 'website',
+  noindex = false,
+  ogImage = '/og/default.png',
+} = Astro.props;
+
 const fullTitle = title ? `${title} · ${SITE_TITLE}` : `${SITE_TITLE} — hardware & software`;
 const canonical = new URL(Astro.url.pathname, Astro.site);
+const ogImageUrl = new URL(ogImage, Astro.site);
 ---
 
 <!doctype html>
@@ -44,6 +53,13 @@ const canonical = new URL(Astro.url.pathname, Astro.site);
     <meta property="og:title" content={title ?? SITE_TITLE} />
     <meta property="og:description" content={description} />
     {!noindex && <meta property="og:url" content={canonical} />}
+    <meta property="og:image" content={ogImageUrl} />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content={title ?? SITE_TITLE} />
+    <meta name="twitter:description" content={description} />
+    <meta name="twitter:image" content={ogImageUrl} />
     <meta name="generator" content={Astro.generator} />
   </head>
   <body>
@@ -53,5 +69,43 @@ const canonical = new URL(Astro.url.pathname, Astro.site);
       <slot />
     </main>
     <Footer />
+
+    <dialog class="search-modal" id="search-modal" aria-label="Search site">
+      <div class="search-modal__box">
+        <div class="search-modal__head">
+          <svg class="search-modal__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="8"></circle>
+            <path d="m21 21-4.3-4.3"></path>
+          </svg>
+          <input
+            type="search"
+            class="search-modal__input"
+            id="search-modal-input"
+            placeholder="Search posts, wiki, projects, tags…"
+            autocomplete="off"
+            aria-label="Search site"
+          />
+          <button type="button" class="search-modal__close" data-search-close aria-label="Close search">Esc</button>
+        </div>
+        <div class="search-modal__status" id="search-modal-status" aria-live="polite"></div>
+        <ul class="search-modal__results" id="search-modal-results" role="listbox"></ul>
+        <div class="search-modal__foot">
+          <span><kbd>↑</kbd> <kbd>↓</kbd> navigate · <kbd>↵</kbd> open · <kbd>Esc</kbd> close</span>
+          <a href="/search/">Full search page →</a>
+        </div>
+      </div>
+    </dialog>
+
+    <dialog class="lightbox" id="lightbox" aria-label="Image viewer">
+      <div class="lightbox__stage">
+        <button type="button" class="lightbox__close" data-lightbox-close aria-label="Close image">×</button>
+        <button type="button" class="lightbox__nav lightbox__nav--prev" data-lightbox-prev aria-label="Previous image">‹</button>
+        <figure class="lightbox__figure">
+          <img class="lightbox__img" id="lightbox-img" src="" alt="" />
+          <figcaption class="lightbox__caption" id="lightbox-caption"></figcaption>
+        </figure>
+        <button type="button" class="lightbox__nav lightbox__nav--next" data-lightbox-next aria-label="Next image">›</button>
+      </div>
+    </dialog>
   </body>
 </html>

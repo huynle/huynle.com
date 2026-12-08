@@ -6,6 +6,15 @@ interface Props {
 }
 
 const { tags } = Astro.props;
+
+/** Map logarithmic rem size (0.84..1.32) into 5 discrete CSS classes (zero inline styles). */
+function sizeTier(sizeRem: number): number {
+  if (sizeRem >= 1.22) return 5;
+  if (sizeRem >= 1.12) return 4;
+  if (sizeRem >= 1.02) return 3;
+  if (sizeRem >= 0.92) return 2;
+  return 1;
+}
 ---
 
 {
@@ -15,8 +24,7 @@ const { tags } = Astro.props;
         <a
           role="listitem"
           href={`/tags/${tag.slug}/`}
-          class="tagcloud__item"
-          style={`font-size: ${tag.sizeRem}rem;`}
+          class:list={['tagcloud__item', `tagcloud__item--${sizeTier(tag.sizeRem)}`]}
         >
           {tag.name}
           <sup class="tagcloud__count">{tag.count}</sup>

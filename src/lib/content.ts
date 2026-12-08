@@ -46,6 +46,45 @@ export function readingTime(markdown: string): number {
   return Math.max(1, Math.round(words / WORDS_PER_MINUTE));
 }
 
+/** Plain-text excerpt of a markdown body for static search indexing (code blocks & markup stripped). */
+export function extractSearchText(markdown: string, maxLen = 600): string {
+  const cleaned = markdown
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/[#>*_`~|]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (cleaned.length <= maxLen) return cleaned;
+  const cut = cleaned.slice(0, maxLen);
+  const lastSpace = cut.lastIndexOf(' ');
+  return (lastSpace > maxLen * 0.7 ? cut.slice(0, lastSpace) : cut).trim();
+}
+
+/**
+ * Find older (`prev`) and newer (`next`) neighbours for a post within its section.
+ * Expects `posts` sorted newest-first (`byDateDesc`). Falls back to the full list
+ * if the post is the only entry in its section.
+ */
+export function getAdjacentPosts<T extends { id: string; data: { section: string } }>(
+  posts: T[],
+  currentId: string,
+): { prev: T | null; next: T | null } {
+  const current = posts.find((p) => p.id === currentId);
+  if (!current) return { prev: null, next: null };
+
+  const inSection = posts.filter((p) => p.data.section === current.data.section);
+  const pool = inSection.length > 1 ? inSection : posts;
+  const idx = pool.findIndex((p) => p.id === currentId);
+  if (idx === -1) return { prev: null, next: null };
+
+  return {
+    next: idx > 0 ? pool[idx - 1] : null,
+    prev: idx < pool.length - 1 ? pool[idx + 1] : null,
+  };
+}
+
 export type ProjectStatus = 'active' | 'paused' | 'shipped';
 const STATUS_RANK: Record<ProjectStatus, number> = { active: 0, paused: 1, shipped: 2 };
 
