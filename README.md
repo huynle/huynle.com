@@ -60,7 +60,7 @@ not edit them by hand; the next sync overwrites them.
      ```
 
    - Everything else is the card body. Images are copied only when the body references a Brain attachment, as
-     `![alt](attachment:<attachment-id>)` or a `…/api/v1/attachments/<id>/content?project_id=<project>` URL; they
+     `![alt](attachment:<attachment-id>)` or a `…/api/v2/attachments/<id>/content` URL; they
      are saved to `src/assets/brain/<id>.<ext>`.
 4. **Status:** `active`/`in_progress` → active, `completed`/`validated` → shipped, `blocked`/`draft`/`pending` →
    paused. `archived`/`cancelled`/`superseded` entries are not exported.
@@ -86,7 +86,7 @@ diff means no PR; an open sync PR that no longer differs from `main` is closed. 
 Pushes made with `GITHUB_TOKEN` don't trigger `ci.yml`, so the sync job runs tests, check, build, `verify:dist` and
 the link check itself, then dispatches `ci.yml` on `brain-sync` so the PR shows the normal checks.
 
-Auth: repo secrets `BRAIN_URL` and `BRAIN_TOKEN` (the Brain named token `huynle-site-export`, scope `read:*`). The
+Auth: repo secrets `BRAIN_URL` and `BRAIN_TOKEN` (the Brain named token `huynle-site-export`, scope `entries:read`). The
 token can read all of Brain, so it is stored only in this repo and used only on the self-hosted runner.
 
 ## Workflows

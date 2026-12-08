@@ -199,38 +199,80 @@ export function lintEntry(entry: BrainEntry): Finding[] {
     .map((rule) => ({ id: entry.id, rule }));
 }
 
-// ─── Brain API ──────────────────────────────────────────────────────────────
+// ─── Brain API (v2) ─────────────────────────────────────────────────────────
 
-const apiBase = (baseUrl: string) => baseUrl.replace(/\/+$/, '') + '/api/v1';
+type BrainV2Summary = {
+  id: string;
+  project?: string;
+  title: string;
+  status: string;
+  tags?: string[];
+  updated_at?: string;
+};
 
-async function brainGet(opts: FetchOptions, path: string): Promise<Response> {
+type BrainV2Entry = BrainV2Summary & {
+  body?: string;
+  content?: string;
+  modified?: string;
+  project_id?: string;
+};
+
+const apiBase = (baseUrl: string) => baseUrl.replace(/\/+$/, '') + '/api/v2';
+
+async function brainGet(opts: FetchOptions, path: string, accept = 'application/json'): Promise<Response> {
   const res = await (opts.fetch ?? fetch)(apiBase(opts.baseUrl) + path, {
-    headers: { authorization: `Bearer ${opts.token}`, accept: 'application/json' },
+    headers: { authorization: `Bearer ${opts.token}`, accept },
   });
   if (!res.ok) throw new Error(`Brain API returned ${res.status} for ${path.split('?')[0]}`);
   return res;
 }
 
-/** Fetches every entry carrying ALL `tags`, paging until a short, non-truncated page. */
+function toBrainEntry(raw: BrainV2Entry): BrainEntry {
+  return {
+    id: raw.id,
+    title: raw.title,
+    status: raw.status,
+    content: raw.body ?? raw.content ?? '',
+    modified: raw.updated_at ?? raw.modified ?? '',
+    tags: raw.tags ?? [],
+    project_id: raw.project ?? raw.project_id,
+  };
+}
+
+/** Fetches every entry carrying ALL `tags` via Brain v2 cursor pagination, then hydrates each entry's body. */
 export async function fetchAllEntries(opts: FetchOptions, tags: string[]): Promise<BrainEntry[]> {
   const pageSize = opts.pageSize ?? 100;
   const maxPages = opts.maxPages ?? 50;
-  const all: BrainEntry[] = [];
-  for (let page = 0, offset = 0; page < maxPages; page++, offset += pageSize) {
+  const summaries: BrainV2Summary[] = [];
+  const seen = new Set<string>();
+  let cursor: string | null = null;
+
+  for (let page = 0; page < maxPages; page++) {
     const qs = new URLSearchParams({
       tags: tags.join(','),
       limit: String(pageSize),
-      offset: String(offset),
-      sortBy: 'created',
-      sortOrder: 'asc',
+      sort: 'created_asc',
     });
+    if (cursor) qs.set('cursor', cursor);
     const data = (await (await brainGet(opts, `/entries?${qs}`)).json()) as {
-      entries?: BrainEntry[];
-      truncated?: boolean;
+      items?: BrainV2Summary[];
+      next_cursor?: string | null;
     };
-    const entries = data.entries ?? [];
-    all.push(...entries);
-    if (entries.length < pageSize && !data.truncated) return all;
+    for (const item of data.items ?? []) {
+      if (!seen.has(item.id)) {
+        seen.add(item.id);
+        summaries.push(item);
+      }
+    }
+    cursor = data.next_cursor ?? null;
+    if (!cursor) {
+      const full: BrainEntry[] = [];
+      for (const s of summaries) {
+        const entry = (await (await brainGet(opts, `/entries/${encodeURIComponent(s.id)}`)).json()) as BrainV2Entry;
+        full.push(toBrainEntry(entry));
+      }
+      return full;
+    }
   }
   throw new Error(`Brain export: more than ${maxPages} pages for tags=${tags.join(',')}; refusing a partial export`);
 }
@@ -238,7 +280,7 @@ export async function fetchAllEntries(opts: FetchOptions, tags: string[]): Promi
 // ─── Attachments ────────────────────────────────────────────────────────────
 
 const IMAGE_REF =
-  /!\[([^\]]*)\]\((?:attachment:([A-Za-z0-9_-]+)|https?:\/\/[^)\s]*\/api\/v1\/attachments\/([A-Za-z0-9_-]+)\/content([^)\s]*))\)/g;
+  /!\[([^\]]*)\]\((?:attachment:([A-Za-z0-9_-]+)|https?:\/\/[^)\s]*\/api\/v[12]\/attachments\/([A-Za-z0-9_-]+)\/content([^)\s]*))\)/g;
 
 const IMAGE_EXT: Record<string, string> = {
   'image/png': '.png',
@@ -249,25 +291,19 @@ const IMAGE_EXT: Record<string, string> = {
   'image/svg+xml': '.svg',
 };
 
-type AttachmentRef = { id: string; projectId: string };
+type AttachmentRef = { id: string };
 
-function attachmentRefs(body: string, entry: BrainEntry): AttachmentRef[] {
+function attachmentRefs(body: string, _entry: BrainEntry): AttachmentRef[] {
   const refs: AttachmentRef[] = [];
   for (const m of body.matchAll(IMAGE_REF)) {
     const id = m[2] ?? m[3];
-    const fromUrl = m[4] ? new URLSearchParams(m[4].replace(/^\?/, '')).get('project_id') : null;
-    const projectId = fromUrl ?? entry.project_id;
-    if (!projectId) throw new Error(`Brain export: entry ${entry.id} references attachment ${id} without a project`);
-    refs.push({ id, projectId });
+    refs.push({ id });
   }
   return refs;
 }
 
 async function downloadImage(opts: FetchOptions, ref: AttachmentRef): Promise<{ file: string; bytes: Uint8Array }> {
-  const res = await brainGet(
-    opts,
-    `/attachments/${encodeURIComponent(ref.id)}/content?project_id=${encodeURIComponent(ref.projectId)}`,
-  );
+  const res = await brainGet(opts, `/attachments/${encodeURIComponent(ref.id)}/content`, 'image/*, */*');
   const type = (res.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase();
   const ext = IMAGE_EXT[type];
   if (!ext) throw new Error(`Brain export: attachment ${ref.id} is not an image (${type || 'unknown type'})`);

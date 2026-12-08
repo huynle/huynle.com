@@ -53,7 +53,29 @@ function fakeFetch(route: Route) {
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
 const JPG = new Uint8Array([0xff, 0xd8, 0xff, 4, 5, 6]);
 
-/** Routes the standard fixture set: 3 project pages (page size 2), 2 Now entries, 2 image attachments. */
+function toV2Summary(e: BrainEntry) {
+  return {
+    id: e.id,
+    project: e.project_id ?? 'default',
+    type: 'walkthrough',
+    title: e.title,
+    status: e.status,
+    tags: e.tags ?? [],
+    revision: 1,
+    created_at: e.modified,
+    updated_at: e.modified,
+  };
+}
+
+function toV2Entry(e: BrainEntry) {
+  return {
+    ...toV2Summary(e),
+    body: e.content,
+    metadata: {},
+  };
+}
+
+/** Routes the standard fixture set via Brain v2 API: cursor-paged list + per-entry get + image attachments. */
 async function standardRoutes(overrides: { projects?: BrainEntry[][]; now?: BrainEntry[] } = {}) {
   const pages = overrides.projects ?? [
     (await fixture('projects-page-1.json')).entries,
@@ -61,24 +83,34 @@ async function standardRoutes(overrides: { projects?: BrainEntry[][]; now?: Brai
     (await fixture('projects-page-3.json')).entries,
   ];
   const now = overrides.now ?? (await fixture('now.json')).entries;
+  const byId = new Map<string, BrainEntry>();
+  for (const page of pages) for (const e of page) byId.set(e.id, e);
+  for (const e of now) byId.set(e.id, e);
+
   return fakeFetch((url) => {
-    if (url.pathname === '/api/v1/entries') {
+    if (url.pathname === '/api/v2/entries') {
       const tags = url.searchParams.get('tags');
-      const offset = Number(url.searchParams.get('offset') ?? 0);
-      const limit = Number(url.searchParams.get('limit') ?? 100);
+      const cursor = url.searchParams.get('cursor');
+      const idx = cursor ? Number(cursor.replace(/^p/, '')) : 0;
       if (tags === 'public,site-project') {
-        const page = pages[offset / limit] ?? [];
-        return { json: { entries: page, total: page.length, limit, offset } };
+        const page = pages[idx] ?? [];
+        const next_cursor = idx + 1 < pages.length ? `p${idx + 1}` : null;
+        return { json: { items: page.map(toV2Summary), next_cursor } };
       }
       if (tags === 'public,site-now') {
-        const page = offset === 0 ? now : [];
-        return { json: { entries: page, total: page.length, limit, offset } };
+        const page = idx === 0 ? now : [];
+        return { json: { items: page.map(toV2Summary), next_cursor: null } };
       }
     }
-    if (url.pathname === '/api/v1/attachments/att00001/content' && url.searchParams.get('project_id') === 'hardware') {
+    const entryMatch = url.pathname.match(/^\/api\/v2\/entries\/([^/]+)$/);
+    if (entryMatch) {
+      const entry = byId.get(decodeURIComponent(entryMatch[1]));
+      if (entry) return { json: toV2Entry(entry) };
+    }
+    if (url.pathname === '/api/v2/attachments/att00001/content') {
       return { body: PNG, type: 'image/png' };
     }
-    if (url.pathname === '/api/v1/attachments/att00002/content' && url.searchParams.get('project_id') === 'hardware') {
+    if (url.pathname === '/api/v2/attachments/att00002/content') {
       return { body: JPG, type: 'image/jpeg; charset=binary' };
     }
     return undefined;
@@ -199,30 +231,36 @@ describe('lintEntry', () => {
 });
 
 describe('fetchAllEntries', () => {
-  it('pages through results with the bearer token until a short page', async () => {
+  it('pages through cursor results with the bearer token and hydrates entry bodies', async () => {
     const { fn, calls } = await standardRoutes();
     const entries = await fetchAllEntries({ baseUrl: BASE, token: TOKEN, fetch: fn, pageSize: 2 }, [
       'public',
       'site-project',
     ]);
     expect(entries.map((e) => e.id)).toEqual(['a1b2c3d4', 'e5f6g7h8', 'i9j0k1l2', 'm3n4o5p6', 'q7r8s9t0']);
-    expect(calls.map((c) => c.url.searchParams.get('offset'))).toEqual(['0', '2', '4']);
+    const listCalls = calls.filter((c) => c.url.pathname === '/api/v2/entries');
+    expect(listCalls.map((c) => c.url.searchParams.get('cursor'))).toEqual([null, 'p1', 'p2']);
     expect(calls.every((c) => c.auth === `Bearer ${TOKEN}`)).toBe(true);
-    expect(calls[0].url.searchParams.get('tags')).toBe('public,site-project');
+    expect(listCalls[0].url.searchParams.get('tags')).toBe('public,site-project');
+    expect(entries[0].content).toContain('Bench Scope');
   });
 
-  it('keeps paging past a short page when the server reports truncated', async () => {
+  it('keeps paging past a short page when next_cursor is present', async () => {
     const pages = [
-      { entries: [{ id: 'a' }], truncated: true },
-      { entries: [{ id: 'b' }] },
+      { items: [{ id: 'a', title: 'A', status: 'active' }], next_cursor: 'c2' },
+      { items: [{ id: 'b', title: 'B', status: 'active' }], next_cursor: null },
     ];
     const { fn, calls } = fakeFetch((url) => {
-      const i = Number(url.searchParams.get('offset')) / 2;
-      return { json: { ...pages[i], limit: 2, offset: i * 2, total: pages[i].entries.length } };
+      if (url.pathname === '/api/v2/entries') {
+        const i = url.searchParams.get('cursor') === 'c2' ? 1 : 0;
+        return { json: pages[i] };
+      }
+      const id = url.pathname.split('/').pop()!;
+      return { json: { id, title: id.toUpperCase(), status: 'active', body: `Body ${id}`, updated_at: '2026-10-01T00:00:00Z', tags: [] } };
     });
     const entries = await fetchAllEntries({ baseUrl: BASE, token: TOKEN, fetch: fn, pageSize: 2 }, ['public']);
     expect(entries.map((e) => e.id)).toEqual(['a', 'b']);
-    expect(calls).toHaveLength(2);
+    expect(calls.filter((c) => c.url.pathname === '/api/v2/entries')).toHaveLength(2);
   });
 
   it('fails on a non-2xx response instead of exporting a partial set', async () => {
@@ -231,8 +269,9 @@ describe('fetchAllEntries', () => {
   });
 
   it('gives up after maxPages rather than looping forever', async () => {
-    const { fn } = fakeFetch((url) => ({
-      json: { entries: [{ id: url.searchParams.get('offset') }], truncated: true, limit: 1 },
+    let n = 0;
+    const { fn } = fakeFetch(() => ({
+      json: { items: [{ id: `id${n++}`, title: 'T', status: 'active' }], next_cursor: `c${n}` },
     }));
     await expect(
       fetchAllEntries({ baseUrl: BASE, token: TOKEN, fetch: fn, pageSize: 1, maxPages: 5 }, ['public']),
