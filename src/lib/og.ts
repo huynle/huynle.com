@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import satori from 'satori';
 import sharp from 'sharp';
@@ -20,10 +21,11 @@ async function loadAssets(): Promise<OgAssets> {
   if (!cachedAssets) {
     cachedAssets = (async () => {
       const root = process.cwd();
+      const req = createRequire(resolve(root, 'package.json'));
       const [nexaBuf, ralewayBuf, merriBuf, logoBuf] = await Promise.all([
         readFile(resolve(root, 'public/fonts/Nexa-Bold.otf')),
-        readFile(resolve(root, 'node_modules/@fontsource/raleway/files/raleway-latin-700-normal.woff')),
-        readFile(resolve(root, 'node_modules/@fontsource/merriweather/files/merriweather-latin-400-normal.woff')),
+        readFile(req.resolve('@fontsource/raleway/files/raleway-latin-700-normal.woff')),
+        readFile(req.resolve('@fontsource/merriweather/files/merriweather-latin-400-normal.woff')),
         readFile(resolve(root, 'public/img/favicon.png')),
       ]);
       return {
