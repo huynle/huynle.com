@@ -130,8 +130,9 @@ entry's creation day; `metadata.site.summary` overrides the first-paragraph summ
 
 The Hugo-era posts and their 61 images were imported into Brain once (tag `import:legacy-hugo-2026-12`,
 `metadata.source` = original repo path, type `walkthrough`; Brain report in project `huynle-com`).
-`node scripts/brain-import-legacy.ts <out-dir>` rebuilds the import manifest (dry run; it never writes to Brain);
-an import is idempotent on `metadata.source`.
+The import is done: `scripts/brain-import-legacy.ts` now only prints that and exits 1 (the manifest builder is in git
+history, commit 765eef5; the pure planner stays in `scripts/lib/legacy-import.ts`). An import was idempotent on
+`metadata.source`.
 
 **Safety lint (fail closed):** before writing anything the export rejects entries (title, body and `metadata.site`) containing private IPv4
 (10/8, 172.16/12, 192.168/16, 100.64/10), `*.ts.net`, `.local`/`.lan`/`.internal`/`.corp` hostnames, email addresses,
