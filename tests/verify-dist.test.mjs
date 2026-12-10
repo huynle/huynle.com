@@ -90,6 +90,34 @@ describe('scanText: Brain tokens and secret assignments', () => {
   });
 });
 
+describe('scanText round 3: more token shapes, no SHA false positives', () => {
+  const tail = 'Ab3dE5fG7hJ9kL2mN4pQ'; // built at runtime: no token literal in git
+  const sha = 'a3f9c0e1b2d4'.repeat(3) + 'abcd'; // 40 hex
+  it.each([
+    ['BRN_' + tail, 'token'],
+    ['Brr_' + tail.slice(0, 12), 'token'],
+    ['Authorization: Bearer\n  ' + tail + 'xyz', 'bearer-token'],
+    ['password =\n  ' + 'deadbeef'.repeat(5), 'secret-assignment'],
+    ['client_secret: ' + 'Q9w8E7r6T5y4U3i2O1p0Aa1Bb2Cc3Dd4', 'secret-assignment'],
+    ['ASIA' + 'QWERTYUIOPASDFGH', 'token'],
+    ['AIza' + 'Sy' + 'A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q', 'token'],
+    ['eyJhbGciOiJIUzI1NiJ9' + '.' + 'eyJzdWIiOiIxMjM0NTY3ODkwIn0' + '.' + 'dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U', 'token'],
+  ])('flags %s as %s', (text, rule) => {
+    expect(rules(text)).toContain(rule);
+  });
+
+  it('does not flag git SHAs in prose or code', () => {
+    const text = [
+      `The key commit was ${sha}, and the token budget held.`,
+      `git revert ${sha}`,
+      `const key = "${sha}"; // ignored? no: "key" alone is not a secret keyword`,
+      `Fixed in ${sha} (password reset flow), see https://github.com/huynle/x/commit/${sha}`,
+      `secret sauce: ${sha.slice(0, 7)}`,
+    ].join('\n');
+    expect(scanText(text)).toEqual([]);
+  });
+});
+
 describe('scanHtml (strict CSP: no inline code in dist HTML)', () => {
   const html = (s) => scanHtml(s).map((f) => f.rule);
   it('passes external scripts, JSON-free markup and escaped code samples', () => {

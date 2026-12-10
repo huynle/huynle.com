@@ -29,17 +29,21 @@ const RULES = [
   {
     rule: 'token',
     pattern:
-      /(?<![A-Za-z0-9])(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{22,}|sk-(?:[A-Za-z]+-)?[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16}|xox[abposr]-[A-Za-z0-9-]{10,})/g,
+      /(?<![A-Za-z0-9])(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{22,}|sk-(?:[A-Za-z]+-)?[A-Za-z0-9_-]{20,}|(?:AKIA|ASIA)[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{35}|xox[abposr]-[A-Za-z0-9-]{10,})/g,
   },
-  // Brain access (brn_) and refresh (brr_) tokens.
-  { rule: 'token', pattern: /(?<![A-Za-z0-9_])br[nr]_[A-Za-z0-9_-]{16,}/g },
-  { rule: 'bearer-token', pattern: /(?<![A-Za-z])bearer[ \t]+[A-Za-z0-9._~+/=-]{16,}/gi },
+  // Brain access (brn_) and refresh (brr_) tokens, any case.
+  { rule: 'token', pattern: /(?<![A-Za-z0-9_])br[nr]_[A-Za-z0-9_-]{12,}/gi },
+  // JSON Web Tokens: base64url header and payload (both `{"…` → `eyJ`), then a signature.
+  { rule: 'token', pattern: /(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g },
+  // `Bearer <credential>`, also when the credential starts on the next line.
+  { rule: 'bearer-token', pattern: /(?<![A-Za-z])bearer(?:[ \t]+|[ \t]*\r?\n[ \t]*)[A-Za-z0-9._~+/=-]{16,}/gi },
   {
     rule: 'secret-assignment',
-    // A long hex/base64-ish value within ~20 chars after key/token/secret/password, including directly after
-    // `=` or `:` (`BRAIN_TOKEN=brn_…`, `password=<hex>`, `api_key: <base64>`).
+    // A secret keyword (a whole word, `_` allowed before it: BRAIN_TOKEN), an assignment operator `=`/`:` (quotes and
+    // one line break allowed around it), then a long hex value, or a long base64-ish value containing a digit (so a long identifier isn't one). Without an operator
+    // nothing fires, so prose like "the key commit was <sha>" is fine.
     pattern:
-      /(?<![A-Za-z])(?:api[_-]?key|access[_-]?key|key|token|secret|password|passwd|credential)s?(?![A-Za-z])[^\n]{0,20}?(?<![A-Za-z0-9+/_-])(?:[A-Fa-f0-9]{33,}|[A-Za-z0-9+/_-]{33,}={0,2})(?![A-Za-z0-9+/_=-])/gi,
+      /(?<![A-Za-z0-9])(?:password|passwd|secret|token|api[_-]?key|access[_-]?key|client[_-]?secret|private[_-]?key|credentials?)["']?[ \t]*[:=][ \t]*(?:\r?\n[ \t]*)?["']?(?:[A-Fa-f0-9]{32,}|(?=[A-Za-z0-9+/_-]*\d)[A-Za-z0-9+/_-]{32,}={0,2})(?![A-Za-z0-9+/_=-])/gi,
   },
   { rule: 'private-key', pattern: /-----BEGIN [A-Z0-9 ]*-----/g },
 ];
