@@ -15,7 +15,8 @@
     "verify:dist": "node scripts/verify-dist.mjs dist",
     "check:links": "node scripts/check-links.mjs dist",
     "astro": "astro",
-    "brain:export": "node scripts/brain-export.ts"
+    "brain:export": "node scripts/brain-export.ts",
+    "brain:lint": "node scripts/brain-lint.ts"
   },
   "dependencies": {
     "@astrojs/markdown-satteri": "^0.4.4",

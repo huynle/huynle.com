@@ -90,9 +90,12 @@ export class ExportLintError extends Error {
 
 /** Thrown when a public entry's metadata or tags can't be exported safely. Nothing is written. */
 export class ExportDataError extends Error {
+  /** The problem alone, without the entry id and the "nothing was written" suffix (used by brain:lint). */
+  detail: string;
   constructor(id: string, message: string) {
     super(`Brain export: entry ${id}: ${message}; nothing was written`);
     this.name = 'ExportDataError';
+    this.detail = message;
   }
 }
 
@@ -907,6 +910,23 @@ function projectTags(entry: BrainEntry): string[] {
   });
 }
 
+/**
+ * Where a log points before any card is looked up: its single `project:<slug>` tag, else its Brain project.
+ * Two or more tags, or neither a tag nor a Brain project, fail.
+ */
+function logTarget(entry: BrainEntry): { slug: string } | { home: string } {
+  const tagged = projectTags(entry);
+  if (tagged.length > 1) {
+    throw new ExportDataError(entry.id, `a site-log may have at most one project:<slug> tag (found ${tagged.length})`);
+  }
+  if (tagged.length === 1) return { slug: tagged[0] };
+  if (!entry.project_id) throw new ExportDataError(entry.id, 'a site-log with no Brain project needs a project:<slug> tag');
+  return { home: entry.project_id };
+}
+
+/** A log's file stem before same-day collisions: `<date>-<slug-of-title>`. */
+const logName = (entry: BrainEntry, date: string) => `${date}-${checkSlugLength(entry, slugify(entry.title), 'the slug from the title')}`;
+
 /** What a log can point at: a card's slug and Brain project. */
 type CardRef = { slug: string; project?: string };
 
@@ -926,21 +946,15 @@ function planLogs(entries: BrainEntry[], cards: CardRef[], retired: CardRef[]): 
     return null;
   };
   const plans = entries.flatMap((entry) => {
-    const tagged = projectTags(entry);
-    if (tagged.length > 1) {
-      throw new ExportDataError(entry.id, `a site-log may have at most one project:<slug> tag (found ${tagged.length})`);
-    }
+    const target = logTarget(entry);
     let project: string | null;
-    if (tagged.length === 1) {
-      const slug = tagged[0];
+    if ('slug' in target) {
+      const slug = target.slug;
       if (cards.some((c) => c.slug === slug)) project = slug;
       else if (retired.some((c) => c.slug === slug)) project = skip(entry, `its card ${slug} is retired (not public or archived)`);
       else throw new ExportDataError(entry.id, `project:${slug} has no site-project card`);
     } else {
-      if (!entry.project_id) {
-        throw new ExportDataError(entry.id, 'a site-log with no Brain project needs a project:<slug> tag');
-      }
-      const home = entry.project_id;
+      const home = target.home;
       const live = cards.filter((c) => c.project !== undefined && c.project === home);
       if (live.length === 1) project = live[0].slug;
       else if (live.length > 1) {
@@ -957,7 +971,7 @@ function planLogs(entries: BrainEntry[], cards: CardRef[], retired: CardRef[]): 
     if (project === null) return [];
     const meta = readSiteMeta(entry);
     const date = meta.date ?? creationDay(entry);
-    const name = `${date}-${checkSlugLength(entry, slugify(entry.title), 'the slug from the title')}`;
+    const name = logName(entry, date);
     const body = tidy(dropLeadingTitle(entry.content.replace(/\r\n?/g, '\n').split('\n')));
     const front = [
       `title: ${q(displayTitle(entry.title))}`,
@@ -980,6 +994,104 @@ function looseCardSlug(entry: BrainEntry): string {
   const site = entry.metadata?.site as Record<string, unknown> | undefined;
   const pinned = site && typeof site === 'object' ? site.slug : undefined;
   return typeof pinned === 'string' && CARD_SLUG.test(pinned) ? pinned : slugify(entry.title);
+}
+
+/** Posts come only from Brain project `writing`, wiki pages only from `wiki`. */
+function checkPostProject(entry: BrainEntry, kind: 'post' | 'wiki'): void {
+  const want = kind === 'post' ? POST_PROJECT : WIKI_PROJECT;
+  if (entry.project_id !== want) {
+    throw new ExportDataError(entry.id, `site-${kind} entries must be in Brain project ${want} (found ${entry.project_id ?? 'none'})`);
+  }
+}
+
+/** A card's slug before collisions: its validated pin, else from its title (length-checked). */
+function cardSlug(entry: BrainEntry): { slug: string; pinned?: string } {
+  const pinned = readSiteMeta(entry).slug;
+  if (pinned !== undefined) return { slug: pinned, pinned };
+  return { slug: checkSlugLength(entry, slugify(entry.title), 'the slug from the title (pin metadata.site.slug or shorten the title)') };
+}
+
+// ─── Pre-flight lint of one candidate (npm run brain:lint) ──────────────────
+
+export const CANDIDATE_KINDS = ['log', 'post', 'wiki', 'card', 'now'] as const;
+/** One entry as an agent is about to save it: no id, no status, no network needed. */
+export type Candidate = {
+  kind: (typeof CANDIDATE_KINDS)[number];
+  title: string;
+  body: string;
+  tags?: string[];
+  metadata?: Record<string, unknown>;
+  /** The Brain project it will be saved in. */
+  project?: string;
+};
+/** `rule` is a lint rule name or a check name; the matched text is never included. */
+export type CandidateFinding = { rule: string; message: string };
+
+/**
+ * Runs the export's per-entry checks on one candidate, in the export's order: size, parser limits, safety lint,
+ * metadata.site, then the checks for its kind (log card tags and Brain project, card title and slug, post/wiki
+ * project and path). Checks that need other entries (card lookup, slug/path collisions, attachments) need Brain and
+ * are left to the export. `url` is the page it would get, before any `-<id>` collision suffix.
+ */
+export function lintCandidate(c: Candidate, now: Date = new Date()): { findings: CandidateFinding[]; url?: string } {
+  const entry: BrainEntry = {
+    id: 'candidate',
+    title: c.title,
+    status: 'active',
+    content: c.body,
+    modified: now.toISOString(),
+    created: now.toISOString(),
+    tags: c.tags ?? [],
+    project_id: c.project,
+    metadata: c.metadata,
+  };
+  const findings: CandidateFinding[] = [];
+  const check = <T>(rule: string, fn: () => T): T | undefined => {
+    try {
+      return fn();
+    } catch (err) {
+      if (!(err instanceof ExportDataError)) throw err;
+      findings.push({ rule, message: err.detail });
+      return undefined;
+    }
+  };
+
+  check('size', () => checkSize(entry));
+  if (findings.length) return { findings };
+  const problem = parseLimitProblem(entry.content);
+  if (problem) return { findings: [{ rule: 'parse-limit', message: `body has ${problem}` }] };
+  for (const f of lintEntry(entry)) findings.push({ rule: f.rule, message: `safety lint: ${f.rule} (fix the text; the match is not shown)` });
+  const meta = check('metadata', () => readSiteMeta(entry));
+  if (!meta) return { findings };
+
+  let url: string | undefined;
+  switch (c.kind) {
+    case 'log': {
+      check(entry.tags.some((t) => PROJECT_TAG_ANY_CASE.test(t)) ? 'project-tag' : 'brain-project', () => logTarget(entry));
+      const name = check('slug', () => logName(entry, meta.date ?? creationDay(entry)));
+      if (name) url = `/log/${name}/`;
+      break;
+    }
+    case 'card': {
+      if (!PROJECT_PREFIX.test(entry.title)) {
+        findings.push({ rule: 'card-title', message: 'a project card is titled "Project: <Name>"' });
+      }
+      const slug = check('slug', () => cardSlug(entry).slug);
+      if (slug) url = `/projects/${slug}/`;
+      break;
+    }
+    case 'post':
+    case 'wiki': {
+      check('brain-project', () => checkPostProject(entry, c.kind as 'post' | 'wiki'));
+      const plan = check('path', () => planPost(entry, c.kind as 'post' | 'wiki'));
+      if (plan) url = `/${plan.file.slice('src/content/'.length, -'.md'.length)}/`;
+      break;
+    }
+    case 'now':
+      url = '/now/';
+      break;
+  }
+  return url === undefined ? { findings } : { findings, url };
 }
 
 // ─── Orchestration ──────────────────────────────────────────────────────────
@@ -1078,12 +1190,8 @@ export async function runExport(opts: ExportOptions): Promise<ExportResult> {
   }
 
   // Posts come only from Brain project `writing`, wiki pages only from `wiki`; logs from any project.
-  for (const e of postEntries) if (e.project_id !== POST_PROJECT) {
-    throw new ExportDataError(e.id, `site-post entries must be in Brain project ${POST_PROJECT} (found ${e.project_id ?? 'none'})`);
-  }
-  for (const e of wikiEntries) if (e.project_id !== WIKI_PROJECT) {
-    throw new ExportDataError(e.id, `site-wiki entries must be in Brain project ${WIKI_PROJECT} (found ${e.project_id ?? 'none'})`);
-  }
+  for (const e of postEntries) checkPostProject(e, 'post');
+  for (const e of wikiEntries) checkPostProject(e, 'wiki');
 
   const exported = [...projectEntries, ...(nowEntry ? [nowEntry] : []), ...postEntries, ...wikiEntries, ...logEntries];
   exported.forEach(checkSize);
@@ -1096,13 +1204,7 @@ export async function runExport(opts: ExportOptions): Promise<ExportResult> {
 
   // Slugs: in id order, first claim wins; later collisions get `-<id>`, which must not collide with anything.
   // A pinned metadata.site.slug is reserved (two equal pins fail); title slugs that collide get `-<id>`.
-  const cardItems = projectEntries.map((entry) => {
-    const pinned = readSiteMeta(entry).slug;
-    if (pinned === undefined) {
-      checkSlugLength(entry, slugify(entry.title), 'the slug from the title (pin metadata.site.slug or shorten the title)');
-    }
-    return { entry, pinned };
-  });
+  const cardItems = projectEntries.map((entry) => ({ entry, pinned: cardSlug(entry).pinned }));
   const cardNames = assignNames(cardItems, (c) => c.pinned ?? slugify(c.entry.title), (c) => c.pinned !== undefined, 'card slug');
   const cards = cardItems.map((c) => ({ entry: c.entry, slug: cardNames.get(c)!, parsed: parseBody(c.entry.content) }));
   const nowText = nowEntry ? nowBody(nowEntry) : '';

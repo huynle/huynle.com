@@ -23,6 +23,7 @@ npm run build         # static site in dist/ (drafts excluded)
 npm run verify:dist   # fail on draft slugs, private IPs, *.ts.net, emails, token-like strings in dist/
 npm run check:links   # offline internal link check over dist/
 BRAIN_URL=https://brain.huynle.com BRAIN_TOKEN=... npm run brain:export   # regenerate all content from Brain
+npm run --silent brain:lint < candidate.json   # pre-flight one draft entry (no network), see below
 ```
 
 Container (nginx-unprivileged on :8080, `/healthz`, custom 404, `/index.xml` → `/rss.xml`):
@@ -200,6 +201,22 @@ Images: `![alt](attachment:<id>)` and reference-style `![alt][r]` + `[r]: attach
 parsed Markdown; an attachment behind a link, a link reference or raw HTML fails the export, and no `attachment:`
 URL may survive rewriting. Card, post and log names that need a `-<id>` suffix must not collide with any other
 name, whatever the id order. Only Brain project `wiki` (site-wiki) entries may use section `wiki` or a `wiki/` path.
+
+**Pre-flight (`npm run brain:lint`):** agents check a draft before saving it to Brain (harness skill `site-log`).
+It reads ONE candidate as JSON on stdin and runs the exporter's own per-entry checks (`lintCandidate()` in
+`scripts/lib/brain-export.ts`: size, parser limits, safety lint, `metadata.site`, and the kind's rules: log
+`project:` tags / Brain project and title slug, card `Project:` title and slug, post/wiki Brain project and path).
+No network: whether the card exists, slug/path collisions and attachments are still checked only by the sync.
+
+```sh
+echo '{"kind":"log","title":"Shipped v2","body":"…","tags":["site-log"],"project":"sprout"}' | npm run --silent brain:lint
+# {"ok": true, "findings": [], "url": "/log/2026-12-10-shipped-v2/"}   exit 0
+# {"ok": false, "findings": [{"rule": "private-ipv4", "message": "…"}]}  exit 1 (the match is never printed)
+# exit 2: unusable input (bad JSON, unknown kind, title/body not strings)
+```
+
+`kind` is `log`, `post`, `wiki`, `card` or `now`; `tags`, `metadata` and `project` (the Brain project it will be
+saved in) are optional. `url` is the page it would get, before any same-day/collision `-<id>` suffix.
 
 **Running the sync:** `brain-sync.yml` runs hourly (at :17) and on demand:
 
