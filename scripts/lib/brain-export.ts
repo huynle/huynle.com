@@ -45,7 +45,11 @@ export type FetchOptions = {
   maxPages?: number;
 };
 
-export type ExportOptions = FetchOptions & { root: string };
+export type ExportOptions = FetchOptions & {
+  root: string;
+  /** "Today" for the future-date check on logs (default: the current time). */
+  now?: Date;
+};
 export type ExportResult = {
   written: string[];
   deleted: string[];
@@ -350,12 +354,12 @@ export function hasDangerousHtml(markdown: string): boolean {
   return bad;
 }
 
-/** Lints title + content. Returns one finding per (entry, rule); the matched text is deliberately dropped. */
+/** Lints title, content, tags and metadata.site. Returns one finding per (entry, rule); the matched text is deliberately dropped. */
 export function lintEntry(entry: BrainEntry): Finding[] {
   // Never hand the parser input it can't handle in reasonable time and memory (runExport rejects it earlier).
   if (parseLimitProblem(entry.content) !== null) return [{ id: entry.id, rule: 'parse-limit' }];
   const site = entry.metadata?.site;
-  const text = [entry.title, entry.content, ...(site === undefined ? [] : stringValues(site))].join('\n');
+  const text = [entry.title, entry.content, ...entry.tags, ...(site === undefined ? [] : stringValues(site))].join('\n');
   const rules = new Set<string>(scanText(text).map((f) => f.rule));
   for (const { rule, pattern } of EXTRA_RULES) {
     if (new RegExp(pattern.source, pattern.flags).test(text)) rules.add(rule);
@@ -411,6 +415,8 @@ type RevisionSnapshot = { title?: string; body?: string; content?: string; statu
 
 /** At most this many revisions are inspected per entry; a longer metadata-only streak fails closed. */
 export const MAX_REVISIONS_WALKED = 200;
+/** At most this many revision-list pages are read per entry (a server that keeps paging fails closed). */
+export const MAX_REVISION_PAGES = 20;
 
 /**
  * The day an entry's CONTENT last changed: the newest revision whose (title, body, status) differs from the
@@ -423,14 +429,20 @@ export async function contentDay(opts: FetchOptions, entryId: string): Promise<s
   const revs: RevisionSummary[] = [];
   let cursor: string | null | undefined;
   let done = false;
+  let pages = 0;
   const ensure = async (i: number) => {
     while (revs.length <= i && !done) {
+      if (++pages > MAX_REVISION_PAGES) {
+        throw new Error(`Brain export: entry ${entryId}: revision list has more than ${MAX_REVISION_PAGES} pages`);
+      }
       const qs = new URLSearchParams({ limit: '200' });
       if (cursor) qs.set('cursor', cursor);
       const page = (await (await brainGet(opts, `${base}?${qs}`)).json()) as { items?: RevisionSummary[]; next_cursor?: string | null };
-      revs.push(...(page.items ?? []));
+      const items = page.items ?? [];
       cursor = page.next_cursor;
       done = !cursor;
+      if (items.length === 0 && !done) throw new Error(`Brain export: entry ${entryId}: revision list returned an empty page with a cursor`);
+      revs.push(...items);
     }
     return i < revs.length;
   };
@@ -899,12 +911,12 @@ const PROJECT_TAG_ANY_CASE = /^project:/i;
 function projectTags(entry: BrainEntry): string[] {
   return entry.tags.filter((t) => PROJECT_TAG_ANY_CASE.test(t)).map((t) => {
     if (!t.startsWith('project:')) {
-      throw new ExportDataError(entry.id, `tag "${t}" must be lowercase: project:<slug>`);
+      throw new ExportDataError(entry.id, 'a project: tag must be lowercase (project:<slug>)');
     }
     const slug = t.slice('project:'.length);
     if (slug === '') throw new ExportDataError(entry.id, 'tag project: has an empty slug');
     if (!CARD_SLUG.test(slug)) {
-      throw new ExportDataError(entry.id, `tag project:${slug} is invalid: the slug must be lowercase a-z0-9 words joined by hyphens`);
+      throw new ExportDataError(entry.id, 'a project: tag has an invalid slug: it must be lowercase a-z0-9 words joined by hyphens');
     }
     return slug;
   });
@@ -924,6 +936,17 @@ function logTarget(entry: BrainEntry): { slug: string } | { home: string } {
   return { home: entry.project_id };
 }
 
+/**
+ * A log's date: `metadata.site.date` or its creation day (UTC). A date after `now`'s UTC day fails closed: it would
+ * date the update (and its card's `updated:`) in the future.
+ */
+function logDate(entry: BrainEntry, meta: SiteMeta, now: Date): string {
+  const date = meta.date ?? creationDay(entry);
+  const today = now.toISOString().slice(0, 10);
+  if (date > today) throw new ExportDataError(entry.id, `log date ${date} is in the future (today is ${today} UTC); fix metadata.site.date`);
+  return date;
+}
+
 /** A log's file stem before same-day collisions: `<date>-<slug-of-title>`. */
 const logName = (entry: BrainEntry, date: string) => `${date}-${checkSlugLength(entry, slugify(entry.title), 'the slug from the title')}`;
 
@@ -939,7 +962,7 @@ type CardRef = { slug: string; project?: string };
  * "Retired" = a site-project entry titled `Project: …` that is not exported (archived/cancelled/superseded, or no
  * `public` tag). Entries without a Brain project never match by project.
  */
-function planLogs(entries: BrainEntry[], cards: CardRef[], retired: CardRef[]): { plans: LogPlan[]; warnings: string[] } {
+function planLogs(entries: BrainEntry[], cards: CardRef[], retired: CardRef[], now: Date): { plans: LogPlan[]; warnings: string[] } {
   const warnings: string[] = [];
   const skip = (entry: BrainEntry, why: string) => {
     warnings.push(`log ${entry.id} skipped: ${why}`);
@@ -970,7 +993,7 @@ function planLogs(entries: BrainEntry[], cards: CardRef[], retired: CardRef[]): 
     }
     if (project === null) return [];
     const meta = readSiteMeta(entry);
-    const date = meta.date ?? creationDay(entry);
+    const date = logDate(entry, meta, now);
     const name = logName(entry, date);
     const body = tidy(dropLeadingTitle(entry.content.replace(/\r\n?/g, '\n').split('\n')));
     const front = [
@@ -1031,7 +1054,7 @@ export type CandidateFinding = { rule: string; message: string };
  * Runs the export's per-entry checks on one candidate, in the export's order: size, parser limits, safety lint,
  * metadata.site, then the checks for its kind (log card tags and Brain project, card title and slug, post/wiki
  * project and path). Checks that need other entries (card lookup, slug/path collisions, attachments) need Brain and
- * are left to the export. `url` is the page it would get, before any `-<id>` collision suffix.
+ * are left to the export. `url` is the page it would get, before any `-<id>` collision suffix, and only when there is no finding.
  */
 export function lintCandidate(c: Candidate, now: Date = new Date()): { findings: CandidateFinding[]; url?: string } {
   const entry: BrainEntry = {
@@ -1068,7 +1091,8 @@ export function lintCandidate(c: Candidate, now: Date = new Date()): { findings:
   switch (c.kind) {
     case 'log': {
       check(entry.tags.some((t) => PROJECT_TAG_ANY_CASE.test(t)) ? 'project-tag' : 'brain-project', () => logTarget(entry));
-      const name = check('slug', () => logName(entry, meta.date ?? creationDay(entry)));
+      const date = check('metadata', () => logDate(entry, meta, now));
+      const name = date && check('slug', () => logName(entry, date));
       if (name) url = `/log/${name}/`;
       break;
     }
@@ -1091,7 +1115,8 @@ export function lintCandidate(c: Candidate, now: Date = new Date()): { findings:
       url = '/now/';
       break;
   }
-  return url === undefined ? { findings } : { findings, url };
+  // Never echo a URL built from text that tripped any check (it would repeat a secret or host, slugified).
+  return url === undefined || findings.length > 0 ? { findings } : { findings, url };
 }
 
 // ─── Orchestration ──────────────────────────────────────────────────────────
@@ -1216,6 +1241,7 @@ export async function runExport(opts: ExportOptions): Promise<ExportResult> {
     logEntries,
     cards.map((c) => ({ slug: c.slug, project: c.entry.project_id })),
     retiredCards,
+    opts.now ?? new Date(),
   );
 
   // Dates (quirk tvch546a): a card's `updated:` is the newest of its last content change (title/body/status, from the

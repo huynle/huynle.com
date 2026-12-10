@@ -104,4 +104,26 @@ describe('npm run brain:lint (CLI)', () => {
     expect(run(JSON.stringify({ kind: 'log', body: 'b' })).status).toBe(2);
     expect(run(JSON.stringify({ kind: 'log', title: 'a', body: 'b', tags: 'x' })).status).toBe(2);
   });
+
+  it('refuses more than 1 MiB of input with exit 2, without reading the rest', () => {
+    const just = JSON.stringify({ kind: 'log', title: 'a', body: 'b', project: 'p' });
+    expect(run(just + ' '.repeat(1024 * 1024 - just.length)).status).toBe(0);
+    const big = run(just + ' '.repeat(1024 * 1024 - just.length + 1));
+    expect(big.status).toBe(2);
+    expect(big.stderr).toContain('1 MiB');
+    const huge = run('x'.repeat(64 * 1024 * 1024));
+    expect(huge.status).toBe(2);
+  });
+
+  it('an internal error exits 4 (lint unavailable), not 1 (findings)', () => {
+    // Break slugify inside the CLI process only, so lintCandidate throws an unexpected error.
+    const preload = 'data:text/javascript,String.prototype.normalize=()=>{throw new Error("boom")}';
+    const r = spawnSync(process.execPath, ['--import', preload, 'scripts/brain-lint.ts'], {
+      input: JSON.stringify({ kind: 'log', title: 'Hello', body: 'Fine.', project: 'p' }),
+      encoding: 'utf8',
+    });
+    expect(r.status).toBe(4);
+    expect(r.stdout).toBe('');
+    expect(r.stderr).toContain('internal error');
+  });
 });

@@ -89,7 +89,8 @@ Posts, wiki pages and logs are exported only with status `active`, `in_progress`
 date of its newest published log. `now.md`'s `updated:` is its last title/body/status change. Metadata-only edits (slug
 pins, project moves, notes) never move either. The exporter walks the revision history newest→oldest
 (`/entries/{id}/revisions`, snapshots only as needed; revision 1 counts as a change) for the exported cards and Now
-only, and fails closed on API errors.
+only, and fails closed on API errors, on an empty revision page that still has a cursor, and past 20 revision-list
+pages per entry.
 
 **Removal:** remove the `public` tag (or archive the entry). The next sync deletes its card and any images only it
 used.
@@ -144,7 +145,7 @@ or no `public` tag. Retiring a card never breaks the sync: its logs drop off the
 
 - **Tags:** any tag starting with `project:` in any case counts. `Project:x`/`PROJECT:x` (wrong case), an empty
   `project:` and a slug that isn't lowercase `a-z0-9-` fail the export instead of silently falling back to the Brain
-  project.
+  project. The error names the entry id only, never the tag text (CI logs are public).
 - **No Brain project:** a log or card without one never matches by project; such a log needs a `project:<slug>` tag.
 - **Privacy:** for non-exported `site-project` entries the exporter uses the list summary (id, title, status, tags,
   project). Only those titled `Project: …` are fetched in full, once, to read `metadata.site.slug`, and reduced to
@@ -155,7 +156,8 @@ Slugs (card slugs, log title slugs, each post path segment) are at most 100 char
 title; a longer one fails the export before anything is written.
 
 Title → update title; body → update text (a leading `# Title` is dropped); date = `metadata.site.date` or the
-entry's creation day; `metadata.site.summary` overrides the first-paragraph summary. Each update is
+entry's creation day (UTC). A date after today (UTC) **fails the export** (it would date the update, and its card's
+`updated:`, in the future); fix `metadata.site.date`. `metadata.site.summary` overrides the first-paragraph summary. Each update is
 `/log/<date>-<slug-of-title>/` (a same-day duplicate gets `-<id>`), appears on `/log/`, on its project page under
 **Updates**, in **Latest Updates** on the home page, in RSS and in search.
 
@@ -167,7 +169,7 @@ The import is done: `scripts/brain-import-legacy.ts` now only prints that and ex
 history, commit 765eef5; the pure planner stays in `scripts/lib/legacy-import.ts`). An import was idempotent on
 `metadata.source`.
 
-**Safety lint (fail closed):** before writing anything the export rejects entries (title, body and `metadata.site`) containing private IPv4
+**Safety lint (fail closed):** before writing anything the export rejects entries (title, body, tags and `metadata.site`) containing private IPv4
 (10/8, 172.16/12, 192.168/16, 100.64/10), `*.ts.net`, `.local`/`.lan`/`.internal`/`.corp` hostnames, email addresses,
 or token/key-like strings. The job then fails with the entry id and rule name (never the matched value) and no PR is
 opened. Fix the entry in Brain and re-run. Token rules cover GitHub/OpenAI/Slack/AWS (AKIA/ASIA)/Google (AIza) keys,
@@ -212,11 +214,13 @@ No network: whether the card exists, slug/path collisions and attachments are st
 echo '{"kind":"log","title":"Shipped v2","body":"…","tags":["site-log"],"project":"sprout"}' | npm run --silent brain:lint
 # {"ok": true, "findings": [], "url": "/log/2026-12-10-shipped-v2/"}   exit 0
 # {"ok": false, "findings": [{"rule": "private-ipv4", "message": "…"}]}  exit 1 (the match is never printed)
-# exit 2: unusable input (bad JSON, unknown kind, title/body not strings)
+# exit 2: unusable input (bad JSON, unknown kind, title/body not strings, more than 1 MiB)
+# exit 4: internal error: the lint did not run (treat as "lint unavailable", not as findings)
 ```
 
 `kind` is `log`, `post`, `wiki`, `card` or `now`; `tags`, `metadata` and `project` (the Brain project it will be
-saved in) are optional. `url` is the page it would get, before any same-day/collision `-<id>` suffix.
+saved in) are optional. `url` is the page it would get, before any same-day/collision `-<id>` suffix; it is left out
+whenever there is any finding (it would repeat the offending text, slugified).
 
 **Running the sync:** `brain-sync.yml` runs hourly (at :17) and on demand:
 

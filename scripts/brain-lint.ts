@@ -2,7 +2,9 @@
 // Usage: echo '{"kind":"log","title":"…","body":"…","tags":["site-log"],"project":"sprout"}' | npm run --silent brain:lint
 // Pre-flight for agents: runs the exporter's per-entry checks (safety lint, parser limits, size, metadata.site, slug
 // and kind rules) on ONE candidate entry read as JSON from stdin, without any network. Prints
-// {"ok", "findings": [{"rule", "message"}], "url"?} and exits 0 when clean, 1 on any finding, 2 on unusable input.
+// {"ok", "findings": [{"rule", "message"}], "url"?} and exits 0 when clean, 1 on any finding, 2 on unusable input
+// (bad JSON or shape, more than 1 MiB), 4 on an internal error (the lint itself failed: treat as "lint unavailable").
+// `url` is present only when there are no findings.
 // Checks that need the rest of Brain (does the card exist, slug/path collisions, attachments) still run in the sync.
 import { CANDIDATE_KINDS, lintCandidate, type Candidate } from './lib/brain-export.ts';
 
@@ -12,8 +14,16 @@ function usage(message: string): never {
   process.exit(2);
 }
 
+/** Brain bodies + metadata are capped at 256 KiB by the export; 1 MiB leaves room for JSON escaping. */
+const MAX_INPUT = 1024 * 1024;
+
 const chunks: Buffer[] = [];
-for await (const chunk of process.stdin) chunks.push(chunk as Buffer);
+let size = 0;
+for await (const chunk of process.stdin) {
+  size += (chunk as Buffer).length;
+  if (size > MAX_INPUT) usage('stdin is larger than 1 MiB');
+  chunks.push(chunk as Buffer);
+}
 let input: unknown;
 try {
   input = JSON.parse(Buffer.concat(chunks).toString('utf8'));
@@ -40,6 +50,12 @@ const candidate: Candidate = {
   metadata: (raw.metadata ?? undefined) as Record<string, unknown> | undefined,
   project: (raw.project ?? undefined) as string | undefined,
 };
-const result = lintCandidate(candidate);
+let result: ReturnType<typeof lintCandidate>;
+try {
+  result = lintCandidate(candidate);
+} catch (err) {
+  console.error(`brain:lint: internal error, the lint did not run: ${(err as Error).name}`);
+  process.exit(4);
+}
 console.log(JSON.stringify({ ok: result.findings.length === 0, ...result }, null, 2));
 process.exit(result.findings.length === 0 ? 0 : 1);
