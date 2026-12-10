@@ -498,6 +498,13 @@ a:hover {
   font-size: 12px;
 }
 
+/* Just above the mobile breakpoint the nine top-level items (incl. LOG) need a tighter gap to stay on one row. */
+@media (min-width: 721px) and (max-width: 820px) {
+  .nav {
+    column-gap: 0.95rem;
+  }
+}
+
 /* Responsive mobile nav drawer */
 @media (max-width: 720px) {
   .nav-toggle {

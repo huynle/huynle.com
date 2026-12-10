@@ -5,6 +5,14 @@ export function isPublished(entry: { data: { draft: boolean } }, prod: boolean):
   return !(prod && entry.data.draft);
 }
 
+/**
+ * Header active state: `href` is current on itself and on every page below it (`/log/` on `/log/<id>/`).
+ * Home (`/`) is current only on `/`. Hrefs end in `/`, so `/log/` never matches `/logbook/`.
+ */
+export function isNavCurrent(path: string, href: string): boolean {
+  return path === href || (href !== '/' && path.startsWith(href));
+}
+
 /** Newest first; ties broken by id so output is deterministic. */
 export function byDateDesc(
   a: { id: string; data: { date: Date } },
