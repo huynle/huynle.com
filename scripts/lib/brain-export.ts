@@ -466,20 +466,15 @@ function toBrainEntry(raw: BrainV2Entry): BrainEntry {
   };
 }
 
-/** Fetches every entry carrying ALL `tags` via Brain v2 cursor pagination, then hydrates each entry's body. */
-export async function fetchAllEntries(opts: FetchOptions, tags: string[]): Promise<BrainEntry[]> {
+/** Lists the summaries (no body, no metadata) of every entry carrying ALL `tags`, via cursor pagination. */
+export async function listSummaries(opts: FetchOptions, tags: string[]): Promise<BrainV2Summary[]> {
   const pageSize = opts.pageSize ?? 100;
   const maxPages = opts.maxPages ?? 50;
   const summaries: BrainV2Summary[] = [];
   const seen = new Set<string>();
   let cursor: string | null = null;
-
   for (let page = 0; page < maxPages; page++) {
-    const qs = new URLSearchParams({
-      tags: tags.join(','),
-      limit: String(pageSize),
-      sort: 'created_asc',
-    });
+    const qs = new URLSearchParams({ tags: tags.join(','), limit: String(pageSize), sort: 'created_asc' });
     if (cursor) qs.set('cursor', cursor);
     const data = (await (await brainGet(opts, `/entries?${qs}`)).json()) as {
       items?: BrainV2Summary[];
@@ -492,23 +487,30 @@ export async function fetchAllEntries(opts: FetchOptions, tags: string[]): Promi
       }
     }
     cursor = data.next_cursor ?? null;
-    if (!cursor) {
-      const full: BrainEntry[] = [];
-      for (const s of summaries) {
-        const entry = toBrainEntry(
-          (await (await brainGet(opts, `/entries/${encodeURIComponent(s.id)}`)).json()) as BrainV2Entry,
-        );
-        // Re-check what the server returned: an entry missing a queried tag (e.g. `public`) fails the export.
-        const missing = tags.filter((t) => !entry.tags.includes(t));
-        if (missing.length > 0) {
-          throw new ExportDataError(entry.id || s.id, `returned for tags ${tags.join(',')} but lacks tag ${missing.join(',')}`);
-        }
-        full.push(entry);
-      }
-      return full;
-    }
+    if (!cursor) return summaries;
   }
   throw new Error(`Brain export: more than ${maxPages} pages for tags=${tags.join(',')}; refusing a partial export`);
+}
+
+/** Re-check what the server returned: an entry missing a queried tag (e.g. `public`) fails the export. */
+function checkTags(id: string, has: string[] | undefined, tags: string[]): void {
+  const missing = tags.filter((t) => !(has ?? []).includes(t));
+  if (missing.length > 0) throw new ExportDataError(id, `returned for tags ${tags.join(',')} but lacks tag ${missing.join(',')}`);
+}
+
+async function getEntry(opts: FetchOptions, id: string): Promise<BrainEntry> {
+  return toBrainEntry((await (await brainGet(opts, `/entries/${encodeURIComponent(id)}`)).json()) as BrainV2Entry);
+}
+
+/** Fetches every entry carrying ALL `tags` via Brain v2 cursor pagination, then hydrates each entry's body. */
+export async function fetchAllEntries(opts: FetchOptions, tags: string[]): Promise<BrainEntry[]> {
+  const full: BrainEntry[] = [];
+  for (const s of await listSummaries(opts, tags)) {
+    const entry = await getEntry(opts, s.id);
+    checkTags(entry.id || s.id, entry.tags, tags);
+    full.push(entry);
+  }
+  return full;
 }
 
 // ─── Attachments ────────────────────────────────────────────────────────────
@@ -728,6 +730,18 @@ export type SiteMeta = {
 
 /** A card slug: lowercase a-z0-9 words joined by single hyphens. */
 const CARD_SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+/** Longest slug (card slug, log slug, each post path segment), pinned or derived from a title. */
+export const MAX_SLUG_LENGTH = 100;
+
+/** Fails when a slug (or post path segment) is too long; `what` says where it came from. */
+function checkSlugLength(entry: BrainEntry, slug: string, what: string): string {
+  for (const part of slug.split('/')) {
+    if (part.length > MAX_SLUG_LENGTH) {
+      throw new ExportDataError(entry.id, `${what} is ${part.length} characters, longer than ${MAX_SLUG_LENGTH}; shorten it`);
+    }
+  }
+  return slug;
+}
 const RESERVED_CARD_SLUGS = new Set(['index']);
 
 const DAY = /^\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])$/;
@@ -751,6 +765,9 @@ export function readSiteMeta(entry: BrainEntry): SiteMeta {
   };
   out.path = str('path', SAFE_PATH);
   out.slug = str('slug', CARD_SLUG);
+  if (out.slug !== undefined && out.slug.length > MAX_SLUG_LENGTH) {
+    throw fail(`slug is ${out.slug.length} characters, longer than ${MAX_SLUG_LENGTH}`);
+  }
   if (out.slug !== undefined && RESERVED_CARD_SLUGS.has(out.slug)) throw fail('slug is reserved');
   const section = str('section');
   if (section !== undefined && !(SECTIONS as readonly string[]).includes(section)) throw fail('section is invalid');
@@ -790,7 +807,11 @@ function planPost(entry: BrainEntry, kind: 'post' | 'wiki'): PostPlan {
     if (meta.section && meta.section !== 'wiki') throw new ExportDataError(entry.id, 'a site-wiki page must be in section wiki');
     section = 'wiki';
   }
-  const path = meta.path ?? (section === 'posts' ? slugify(entry.title) : `${section}/${slugify(entry.title)}`);
+  const path = checkSlugLength(
+    entry,
+    meta.path ?? (section === 'posts' ? slugify(entry.title) : `${section}/${slugify(entry.title)}`),
+    meta.path ? 'a metadata.site.path segment' : 'the slug from the title (pin metadata.site.path or shorten the title)',
+  );
   if (kind === 'wiki' && !path.startsWith('wiki/')) throw new ExportDataError(entry.id, 'a site-wiki path must start with wiki/');
   if (kind === 'post' && (section === 'wiki' || path.startsWith('wiki/'))) {
     throw new ExportDataError(entry.id, 'only Brain project wiki (site-wiki) entries may use section wiki or a wiki/ path');
@@ -868,7 +889,23 @@ function assignPostFiles(plans: PostPlan[]): PostPlan[] {
 
 type LogPlan = { entry: BrainEntry; file: string; front: string[]; body: string; card: string; date: string };
 
-const PROJECT_TAG = /^project:(.+)$/;
+/** Any tag that looks like a card reference, whatever its case; validated in projectTags(). */
+const PROJECT_TAG_ANY_CASE = /^project:/i;
+
+/** The `project:<slug>` slugs of a log. Wrong case, an empty slug or a malformed slug fail closed. */
+function projectTags(entry: BrainEntry): string[] {
+  return entry.tags.filter((t) => PROJECT_TAG_ANY_CASE.test(t)).map((t) => {
+    if (!t.startsWith('project:')) {
+      throw new ExportDataError(entry.id, `tag "${t}" must be lowercase: project:<slug>`);
+    }
+    const slug = t.slice('project:'.length);
+    if (slug === '') throw new ExportDataError(entry.id, 'tag project: has an empty slug');
+    if (!CARD_SLUG.test(slug)) {
+      throw new ExportDataError(entry.id, `tag project:${slug} is invalid: the slug must be lowercase a-z0-9 words joined by hyphens`);
+    }
+    return slug;
+  });
+}
 
 /** What a log can point at: a card's slug and Brain project. */
 type CardRef = { slug: string; project?: string };
@@ -879,8 +916,8 @@ type CardRef = { slug: string; project?: string };
  *   has → skip with a warning; a slug no card has → fail (typo).
  * - no tag: the single exported card in the log's own Brain project; two or more → fail; none, but a retired card
  *   lives there → skip with a warning; no card at all → fail.
- * "Retired" = a site-project entry titled `Project: …` (or with a pinned slug) that is not exported
- * (archived/cancelled/superseded, or no `public` tag).
+ * "Retired" = a site-project entry titled `Project: …` that is not exported (archived/cancelled/superseded, or no
+ * `public` tag). Entries without a Brain project never match by project.
  */
 function planLogs(entries: BrainEntry[], cards: CardRef[], retired: CardRef[]): { plans: LogPlan[]; warnings: string[] } {
   const warnings: string[] = [];
@@ -889,7 +926,7 @@ function planLogs(entries: BrainEntry[], cards: CardRef[], retired: CardRef[]): 
     return null;
   };
   const plans = entries.flatMap((entry) => {
-    const tagged = entry.tags.map((t) => t.match(PROJECT_TAG)?.[1]).filter((t): t is string => !!t);
+    const tagged = projectTags(entry);
     if (tagged.length > 1) {
       throw new ExportDataError(entry.id, `a site-log may have at most one project:<slug> tag (found ${tagged.length})`);
     }
@@ -900,15 +937,18 @@ function planLogs(entries: BrainEntry[], cards: CardRef[], retired: CardRef[]): 
       else if (retired.some((c) => c.slug === slug)) project = skip(entry, `its card ${slug} is retired (not public or archived)`);
       else throw new ExportDataError(entry.id, `project:${slug} has no site-project card`);
     } else {
-      const home = entry.project_id ?? '(none)';
-      const live = cards.filter((c) => c.project === entry.project_id);
+      if (!entry.project_id) {
+        throw new ExportDataError(entry.id, 'a site-log with no Brain project needs a project:<slug> tag');
+      }
+      const home = entry.project_id;
+      const live = cards.filter((c) => c.project !== undefined && c.project === home);
       if (live.length === 1) project = live[0].slug;
       else if (live.length > 1) {
         throw new ExportDataError(
           entry.id,
           `Brain project ${home} has ${live.length} public site-project cards (${live.map((c) => c.slug).join(', ')}); tag the log project:<slug>`,
         );
-      } else if (retired.some((c) => c.project === entry.project_id)) {
+      } else if (retired.some((c) => c.project !== undefined && c.project === home)) {
         project = skip(entry, `the card of Brain project ${home} is retired (not public or archived)`);
       } else {
         throw new ExportDataError(entry.id, `Brain project ${home} has no site-project card; add one or tag the log project:<slug>`);
@@ -917,7 +957,7 @@ function planLogs(entries: BrainEntry[], cards: CardRef[], retired: CardRef[]): 
     if (project === null) return [];
     const meta = readSiteMeta(entry);
     const date = meta.date ?? creationDay(entry);
-    const name = `${date}-${slugify(entry.title)}`;
+    const name = `${date}-${checkSlugLength(entry, slugify(entry.title), 'the slug from the title')}`;
     const body = tidy(dropLeadingTitle(entry.content.replace(/\r\n?/g, '\n').split('\n')));
     const front = [
       `title: ${q(displayTitle(entry.title))}`,
@@ -933,11 +973,6 @@ function planLogs(entries: BrainEntry[], cards: CardRef[], retired: CardRef[]): 
     plans: plans.map(({ name: _n, ...p }) => ({ ...p, file: `${LOGS_DIR}/${names.get(plans.find((x) => x.entry === p.entry)!)}.md` })),
     warnings,
   };
-}
-
-function hasPinnedSlug(entry: BrainEntry): boolean {
-  const site = entry.metadata?.site as Record<string, unknown> | undefined;
-  return !!site && typeof site === 'object' && typeof site.slug === 'string' && CARD_SLUG.test(site.slug);
 }
 
 /** A card's slug as far as logs are concerned: its pinned slug if valid, else from its title (never throws). */
@@ -1031,11 +1066,16 @@ export async function runExport(opts: ExportOptions): Promise<ExportResult> {
   );
   const logEntries = published(await fetchAllEntries(opts, LOG_TAGS));
   const exportedCardIds = new Set(projectEntries.map((e) => e.id));
-  // Retired cards: site-project entries that are not exported AND look like cards (title `Project: …` or a pinned
-  // slug), so a stray note tagged site-project can't turn a typo into a silent skip.
-  const retiredCards = uniqueById(await fetchAllEntries(opts, ANY_CARD_TAGS)).filter(
-    (e) => !exportedCardIds.has(e.id) && (PROJECT_PREFIX.test(e.title) || hasPinnedSlug(e)),
-  );
+  // Retired cards: site-project entries that are not exported and titled `Project: …`. Only what a log needs is kept:
+  // the list summary (id, title, status, tags, project) decides; a `Project:` entry is fetched once for its pinned
+  // metadata.site.slug and reduced to {slug, project} right away. Stray notes are never fetched; nothing of a
+  // retired card is linted, dated or published.
+  const retiredCards: CardRef[] = [];
+  for (const summary of await listSummaries(opts, ANY_CARD_TAGS)) {
+    checkTags(summary.id, summary.tags, ANY_CARD_TAGS);
+    if (exportedCardIds.has(summary.id) || !PROJECT_PREFIX.test(summary.title)) continue;
+    retiredCards.push({ slug: looseCardSlug(await getEntry(opts, summary.id)), project: summary.project });
+  }
 
   // Posts come only from Brain project `writing`, wiki pages only from `wiki`; logs from any project.
   for (const e of postEntries) if (e.project_id !== POST_PROJECT) {
@@ -1056,7 +1096,13 @@ export async function runExport(opts: ExportOptions): Promise<ExportResult> {
 
   // Slugs: in id order, first claim wins; later collisions get `-<id>`, which must not collide with anything.
   // A pinned metadata.site.slug is reserved (two equal pins fail); title slugs that collide get `-<id>`.
-  const cardItems = projectEntries.map((entry) => ({ entry, pinned: readSiteMeta(entry).slug }));
+  const cardItems = projectEntries.map((entry) => {
+    const pinned = readSiteMeta(entry).slug;
+    if (pinned === undefined) {
+      checkSlugLength(entry, slugify(entry.title), 'the slug from the title (pin metadata.site.slug or shorten the title)');
+    }
+    return { entry, pinned };
+  });
   const cardNames = assignNames(cardItems, (c) => c.pinned ?? slugify(c.entry.title), (c) => c.pinned !== undefined, 'card slug');
   const cards = cardItems.map((c) => ({ entry: c.entry, slug: cardNames.get(c)!, parsed: parseBody(c.entry.content) }));
   const nowText = nowEntry ? nowBody(nowEntry) : '';
@@ -1067,7 +1113,7 @@ export async function runExport(opts: ExportOptions): Promise<ExportResult> {
   const { plans: logs, warnings } = planLogs(
     logEntries,
     cards.map((c) => ({ slug: c.slug, project: c.entry.project_id })),
-    retiredCards.map((e) => ({ slug: looseCardSlug(e), project: e.project_id })),
+    retiredCards,
   );
 
   // Dates (quirk tvch546a): a card's `updated:` is the newest of its last content change (title/body/status, from the

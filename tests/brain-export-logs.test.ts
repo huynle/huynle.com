@@ -13,7 +13,7 @@ const BASE = 'https://brain.example.test';
 
 type Entry = {
   id: string;
-  project: string;
+  project?: string;
   title: string;
   tags: string[];
   body?: string;
@@ -23,6 +23,7 @@ type Entry = {
 };
 
 /** Brain v2 stand-in: `tags` filter = entry carries all of them (any status), per-entry get. */
+const calls: string[] = [];
 function fakeBrain(entries: Entry[]) {
   const v2 = (e: Entry) => ({
     id: e.id,
@@ -36,6 +37,7 @@ function fakeBrain(entries: Entry[]) {
   });
   return (async (input: string | URL) => {
     const url = new URL(String(input));
+    calls.push(url.pathname);
     if (url.pathname === '/api/v2/entries') {
       const want = (url.searchParams.get('tags') ?? '').split(',').filter(Boolean);
       return Response.json({ items: entries.filter((e) => want.every((t) => e.tags.includes(t))).map(v2), next_cursor: null });
@@ -77,6 +79,7 @@ const logsDir = () => join(root, 'src/content/logs');
 const run = (entries: Entry[]) => runExport({ root, baseUrl: BASE, token: 't', fetch: fakeBrain(entries) });
 
 beforeEach(async () => {
+  calls.length = 0;
   root = await mkdtemp(join(tmpdir(), 'brain-logs-'));
   await mkdir(logsDir(), { recursive: true });
   await writeFile(join(logsDir(), 'keep.md'), 'x');
@@ -199,9 +202,83 @@ describe('only real cards count as retired', () => {
     expect(String(err)).toMatch(/l1.*electronics/);
   });
 
-  it('a retired entry with a pinned slug counts even without the "Project:" title', async () => {
-    const retired: Entry = { id: 'r1', project: 'electronics', title: 'Bench Scope', tags: ['site-project'], metadata: { site: { slug: 'bench-scope' } } };
-    const result = await run([retired, card('c2', 'hindsight', 'Hindsight'), log('l1', 'electronics', 'Up')]);
-    expect(result.warnings).toHaveLength(1);
+  it('reads non-public entries minimally: stray notes are never fetched in full, retired cards only for their slug', async () => {
+    const note: Entry = { id: 'n1', project: 'ops', title: 'Status note', tags: ['site-project'], body: 'secret-ish notes\n' };
+    const retired = card('r1', 'electronics', 'Old', { tags: ['site-project'], metadata: { site: { slug: 'old-scope' } } });
+    const l = log('l1', 'x', 'Up', { tags: ['public', 'site-log', 'project:old-scope'] });
+    const result = await run([note, retired, card('c2', 'hindsight', 'Hindsight'), l]);
+    expect(result.warnings).toEqual([expect.stringMatching(/l1.*old-scope/)]);
+    expect(calls).not.toContain('/api/v2/entries/n1');
+    expect(calls.filter((c) => c.startsWith('/api/v2/entries/r1/'))).toEqual([]); // no revisions etc. for retired cards
+  });
+});
+
+describe('D1: project: tags are matched case-insensitively and validated', () => {
+  it.each([
+    ['Project:bench-scope', /l1.*Project:bench-scope.*lowercase|l1.*lowercase/],
+    ['PROJECT:bench-scope', /l1.*lowercase/],
+    ['project:', /l1.*empty/],
+    ['project:Bench-Scope', /l1.*lowercase|l1.*invalid/],
+  ])('tag %s fails closed instead of falling back to the Brain project', async (tag, message) => {
+    const l = log('l1', 'electronics', 'Up', { tags: ['public', 'site-log', tag] });
+    const err = await run([card('c1', 'electronics', 'Bench Scope'), l]).catch((e) => e);
+    expect(String(err)).toMatch(message);
+    expect(await readdir(logsDir())).toEqual(['keep.md']);
+  });
+
+  it('a wrong-case tag plus a proper one still counts as two tags', async () => {
+    const l = log('l1', 'electronics', 'Up', { tags: ['public', 'site-log', 'project:bench-scope', 'Project:x'] });
+    await expect(run([card('c1', 'electronics', 'Bench Scope'), l])).rejects.toThrow(/l1/);
+  });
+});
+
+describe('D2: slug length is capped (pinned and title-derived), nothing written on failure', () => {
+  const long = 'a'.repeat(101);
+  beforeEach(async () => {
+    await mkdir(join(root, 'src/content/projects'), { recursive: true });
+    await writeFile(join(root, 'src/content/projects/existing.md'), 'keep me');
+  });
+  const untouched = async () => {
+    expect(await readdir(join(root, 'src/content/projects'))).toEqual(['existing.md']);
+    expect(await read('src/content/projects/existing.md')).toBe('keep me');
+    expect(await readdir(logsDir())).toEqual(['keep.md']);
+  };
+
+  it('a 300-char pinned slug fails with a clear message', async () => {
+    const c = card('c1', 'p', 'X', { metadata: { site: { slug: 'a'.repeat(300) } } });
+    await expect(run([card('c0', 'q', 'Fine'), c])).rejects.toThrow(/c1.*slug.*(100|long)/);
+    await untouched();
+  });
+
+  it('a card title whose slug is over 100 chars fails', async () => {
+    await expect(run([card('c0', 'q', 'Fine'), card('c1', 'p', long)])).rejects.toThrow(/c1.*(100|long)/);
+    await untouched();
+  });
+
+  it('a log title whose slug is over 100 chars fails', async () => {
+    await expect(run([card('c0', 'p', 'Fine'), log('l1', 'p', long)])).rejects.toThrow(/l1.*(100|long)/);
+    await untouched();
+  });
+
+  it('a post title (default path) over 100 chars fails', async () => {
+    const post: Entry = { id: 'p1', project: 'writing', title: long, tags: ['public', 'site-post'] };
+    await expect(run([card('c0', 'q', 'Fine'), post])).rejects.toThrow(/p1.*(100|long)/);
+    await untouched();
+  });
+
+  it('100 chars is fine', async () => {
+    await expect(run([card('c1', 'p', 'a'.repeat(100))])).resolves.toMatchObject({ projects: 1 });
+  });
+});
+
+describe('D3: entries without a Brain project never match by project', () => {
+  it('a log with no project and no tag fails closed, even next to a card without a project', async () => {
+    const c = card('c1', 'p', 'Bench Scope');
+    delete c.project;
+    const l = log('l1', 'p', 'Up');
+    delete l.project;
+    const err = await run([c, l]).catch((e) => e);
+    expect(String(err)).toMatch(/l1.*(no Brain project|project)/);
+    expect(await readdir(logsDir())).toEqual(['keep.md']);
   });
 });
