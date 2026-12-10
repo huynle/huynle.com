@@ -1,13 +1,12 @@
 ---
-title: 3D Printers
-date: '2021-11-07'
-summary: '[ ]: 3d CAD a spool for fillament - example here'
+title: "3D Printers"
+date: 2021-11-07
+lastmod: 2023-05-06
+summary: "[ ]: 3d CAD a spool for fillament - example here"
 section: projs
-draft: false
-lastmod: '2023-05-06'
-workshopTopics:
-- 3D Printers
-legacyPath: /projs/3d-printers.html
+workshopTopics: ["3D Printers"]
+legacyPath: "/projs/3d-printers.html"
+brainId: "of9rtuyy"
 ---
 
 ---

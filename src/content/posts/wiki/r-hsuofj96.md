@@ -1,17 +1,12 @@
 ---
-title: Patching Release branches with Git
-date: '2023-02-02'
-summary: Given two branches master and personal. You made some changes in your personal branch, and because the changes are very personal, you cannot create an Merge Request and push it to the…
+title: "Patching Release branches with Git"
+date: 2023-02-02
+lastmod: 2023-05-08
+summary: "Given two branches master and personal. You made some changes in your personal branch, and because the changes are very personal, you cannot create an Merge Request and push it to the…"
 section: wiki
-draft: false
-lastmod: '2023-05-08'
-tags:
-- git
-- patch
-- personal
-- code
-- apply
-legacyPath: /r-hsuofj96.html
+tags: ["git","patch","personal","code","apply"]
+legacyPath: "/r-hsuofj96.html"
+brainId: "2dm16xy0"
 ---
 
 Given two branches `master` and `personal`. You made some changes in your

@@ -1,13 +1,12 @@
 ---
-title: Sainsmart RYC GRBL V2 Upgrade
-date: '2019-05-03'
-summary: GRBL has been optimized for Ardunio's ATmega328p. So most configurations out there will use the Arduino Uno and a CNC shield. I decide to go with the Sainsmart RYC-GRBL-V2 hoping it…
+title: "Sainsmart RYC GRBL V2 Upgrade"
+date: 2019-05-03
+lastmod: 2023-05-08
+summary: "GRBL has been optimized for Ardunio's ATmega328p. So most configurations out there will use the Arduino Uno and a CNC shield. I decide to go with the Sainsmart RYC-GRBL-V2 hoping it…"
 section: projs
-draft: false
-lastmod: '2023-05-08'
-workshopTopics:
-- K40 Laser
-legacyPath: /projs/k40-laser/sainsmart-ryc-grbl-v2.html
+workshopTopics: ["K40 Laser"]
+legacyPath: "/projs/k40-laser/sainsmart-ryc-grbl-v2.html"
+brainId: "igi6d6xc"
 ---
 
 GRBL has been optimized for Ardunio's ATmega328p. So most configurations

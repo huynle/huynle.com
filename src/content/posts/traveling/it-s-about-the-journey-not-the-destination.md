@@ -1,12 +1,11 @@
 ---
-title: It's About the Journey, Not the Destination
-date: '2013-01-18'
-summary: Once again... we found the adrenaline rush just sitting around and planning for a backpacking trip. This time, Moab, round two.
+title: "It's About the Journey, Not the Destination"
+date: 2013-01-18
+summary: "Once again... we found the adrenaline rush just sitting around and planning for a backpacking trip. This time, Moab, round two."
 section: traveling
-draft: false
-adventureTopics:
-- photography
-legacyPath: /traveling/it_s_about_the_journey_not_the_destination.html
+adventureTopics: ["photography"]
+legacyPath: "/traveling/it_s_about_the_journey_not_the_destination.html"
+brainId: "rr6q46zc"
 ---
 
 Once again... we found the adrenaline rush just sitting around and planning for a backpacking trip. This time, Moab, round two.<br />
@@ -27,4 +26,3 @@ Our goal was to enter into and exit out of 'The Maze District' in Canyonlands Na
 <div>The two days before heading out, we came up with the awesome Plan B. This called for The Needles District in Canyonlands. Not meticulously planned as The Maze, The Needles District is a place of fond memories for me personally. I knew some of the trails from the first trip and was confident we would be able to get in and out pretty easily. It is is confidence that also led us into some uncalled for adventures.</div>
 <div><br /></div>
 <div>Next post... Our adventure in The Needles District.</div>
-

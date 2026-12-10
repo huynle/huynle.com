@@ -1,22 +1,21 @@
 ---
-title: Voron 0.1 Calibration
-date: '2021-11-07'
-summary: Figure out your max volumetric flow rate for the extruder that you have - Dragon HF is documented at up to 60mm3/s - but im sticking to 30 mm3/s - figure out the max acceleration and…
+title: "Voron 0.1 Calibration"
+date: 2021-11-07
+lastmod: 2023-02-09
+summary: "Figure out your max volumetric flow rate for the extruder that you have - Dragon HF is documented at up to 60mm3/s - but im sticking to 30 mm3/s - figure out the max acceleration and…"
 section: projs
-draft: false
-lastmod: '2023-02-09'
-workshopTopics:
-- 3D Printers
-legacyPath: /projs/3d-printers/voron-0.1/calibration.html
+workshopTopics: ["3D Printers"]
+legacyPath: "/projs/3d-printers/voron-0.1/calibration.html"
+brainId: "3nh005zu"
 ---
 
 Using SuperSlicer
 
-![Screenshot](../../../../../assets/legacy/2022-04-21-06-44-12.png)
+![Screenshot](../../../../../assets/brain/ae9d854b-0d2e-4f26-abe0-f5ce2cbe00b9.png)
 
 # Filament First
 
-![SuperSlicer Calibration Menu](../../../../../assets/legacy/2022-04-28-06-44-14.png)
+![SuperSlicer Calibration Menu](../../../../../assets/brain/68d37874-f359-44b3-bf68-e9f276427c3c.png)
 
 - Figure out your max volumetric flow rate for the extruder that you have
   - Dragon HF is documented at up to 60mm3/s - but im sticking to 30 mm3/s
@@ -26,7 +25,7 @@ Using SuperSlicer
 - set printer physical limit in Slicer
   - this will help get an accurate time estimate
 - make sure the 'very short layer time' speed limit is not set, or else this will limit your print speed
-  ![very short layer time speed limit](../../../../../assets/legacy/2022-04-28-07-01-40.png)
+  ![very short layer time speed limit](../../../../../assets/brain/be41eaa6-4f62-49b6-920e-1ec59afa3a03.png)
 - start your calibration
 
 ## Flow Calibration

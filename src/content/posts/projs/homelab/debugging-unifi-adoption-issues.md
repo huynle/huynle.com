@@ -1,13 +1,12 @@
 ---
-title: Debugging Unifi Adoption Issues
-date: '2021-11-07'
-summary: absent-mindedly factory reset USG that led to this whole fiasco. Lesson learned.
+title: "Debugging Unifi Adoption Issues"
+date: 2021-11-07
+lastmod: 2023-06-01
+summary: "absent-mindedly factory reset USG that led to this whole fiasco. Lesson learned."
 section: projs
-draft: false
-lastmod: '2023-06-01'
-projectTopics:
-- homelab
-legacyPath: /projs/homelab/debugging-unifi-adoption-issues.html
+projectTopics: ["homelab"]
+legacyPath: "/projs/homelab/debugging-unifi-adoption-issues.html"
+brainId: "omb5xdii"
 ---
 
 + used ssh to set inform link with `set-inform http://192.0.2.181:8080/inform`

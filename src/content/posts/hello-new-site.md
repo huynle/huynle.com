@@ -2,7 +2,8 @@
 title: "Hello, new site"
 date: 2026-10-20
 summary: "huynle.com has been rebuilt from scratch: a small static site for what I'm doing now, what I'm building, and occasional writing."
-tags: [meta, site]
+tags: ["meta","site"]
+brainId: "q2jyltl0"
 ---
 
 This site has been rebuilt from scratch. The old one was a Hugo theme served straight out of my notes folder; it

@@ -1,13 +1,12 @@
 ---
-title: Installing Fusion 360 on Linux
-date: '2021-11-07'
-summary: Get Started Here + Install Zenity and run this command mkdir -p "$HOME/.config/fusion-360/bin" && cd "$HOME/.config/fusion-360/bin" && wget -N…
+title: "Installing Fusion 360 on Linux"
+date: 2021-11-07
+lastmod: 2023-06-01
+summary: "Get Started Here + Install Zenity and run this command mkdir -p \"$HOME/.config/fusion-360/bin\" && cd \"$HOME/.config/fusion-360/bin\" && wget -N…"
 section: projs
-draft: false
-lastmod: '2023-06-01'
-projectTopics:
-- homelab
-legacyPath: /projs/homelab/installing-fusion-360-linux.html
+projectTopics: ["homelab"]
+legacyPath: "/projs/homelab/installing-fusion-360-linux.html"
+brainId: "hhs0ne1r"
 ---
 
 + [Get Started Here](https://github.com/cryinkfly/Autodesk-Fusion-360-for-Linux#getting-started)

@@ -1,13 +1,12 @@
 ---
-title: Lowrider v3 CNC
-date: '2021-11-07'
-summary: The LowRider CNC v3 has arrived! | V1 Engineering Inc + Lowrider v3 CNC - https://www.printables.com/model/204709-lowrider-3-cnc/comments
+title: "Lowrider v3 CNC"
+date: 2021-11-07
+lastmod: 2023-10-14
+summary: "The LowRider CNC v3 has arrived! | V1 Engineering Inc + Lowrider v3 CNC - https://www.printables.com/model/204709-lowrider-3-cnc/comments"
 section: projs
-draft: false
-lastmod: '2023-10-14'
-workshopTopics:
-- CNC
-legacyPath: /projs/lowrider.html
+workshopTopics: ["CNC"]
+legacyPath: "/projs/lowrider.html"
+brainId: "z0gby2os"
 ---
 
 handwritten notes

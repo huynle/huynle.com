@@ -1,13 +1,12 @@
 ---
-title: Thin Client with Rpi4
-date: '2022-06-14'
-summary: primary goal is to have remote development
+title: "Thin Client with Rpi4"
+date: 2022-06-14
+lastmod: 2023-06-01
+summary: "primary goal is to have remote development"
 section: projs
-draft: false
-lastmod: '2023-06-01'
-projectTopics:
-- homelab
-legacyPath: /projs/homelab/thinclient-with-rpi4.html
+projectTopics: ["homelab"]
+legacyPath: "/projs/homelab/thinclient-with-rpi4.html"
+brainId: "x1skzbgm"
 ---
 
 # Setting up Proxmox

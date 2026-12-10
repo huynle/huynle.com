@@ -1,16 +1,13 @@
 ---
-title: HF Frequencies
-date: '2024-10-26'
-summary: HF frequencies offer diverse communication options, ranging from long-distance DX to local Nets, with varying band characteristics, modes, and optimal usage times.
+title: "HF Frequencies"
+date: 2024-10-26
+lastmod: 2024-11-01
+summary: "HF frequencies offer diverse communication options, ranging from long-distance DX to local Nets, with varying band characteristics, modes, and optimal usage times."
 section: wiki
-draft: false
-lastmod: '2024-11-01'
-tags:
-- hf
-- ham
-projectTopics:
-- ham radio
-legacyPath: /bav5vtt1.html
+tags: ["hf","ham"]
+projectTopics: ["ham radio"]
+legacyPath: "/bav5vtt1.html"
+brainId: "xje7wp2s"
 ---
 
 **160 m (1.8-2.0 MHz)**

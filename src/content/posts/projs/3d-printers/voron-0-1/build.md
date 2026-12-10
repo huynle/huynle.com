@@ -1,13 +1,12 @@
 ---
-title: Voron 0.1 Build
-date: '2021-11-07'
-summary: organize nuts and screw into correct sizes - lub rails - use ptfe lub, and fill greese from back there you see the ball bearings - check threads on screw before using - save some time…
+title: "Voron 0.1 Build"
+date: 2021-11-07
+lastmod: 2023-05-08
+summary: "organize nuts and screw into correct sizes - lub rails - use ptfe lub, and fill greese from back there you see the ball bearings - check threads on screw before using - save some time…"
 section: projs
-draft: false
-lastmod: '2023-05-08'
-workshopTopics:
-- 3D Printers
-legacyPath: /projs/3d-printers/voron-0.1/build.html
+workshopTopics: ["3D Printers"]
+legacyPath: "/projs/3d-printers/voron-0.1/build.html"
+brainId: "nhhcns1p"
 ---
 
 - printed parts
@@ -61,7 +60,7 @@ legacyPath: /projs/3d-printers/voron-0.1/build.html
   - it turns out that the "time to cool" was limiting the print speed
 - Follow the wiring layout EXACTLY as you see it in the PDF
   - this REALLY means that the leads to the hotend fans should be split!!
-    ![follow this to the T](../../../../../assets/legacy/2022-04-20-06-00-24.webp)
+    ![follow this to the T](../../../../../assets/brain/422d919c-d7b6-4fb1-9a0c-c5b858c40300.webp)
 
 # Next
 

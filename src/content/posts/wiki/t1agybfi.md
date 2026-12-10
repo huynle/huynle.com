@@ -1,20 +1,13 @@
 ---
-title: Yaesu FT-857D Custom Bluetooth/USB Module
-date: '2024-09-29'
-summary: Trying to use the HC-06 as the module for CAT control - proof of concept Able to get FLRig, and WSJTX working on Laptop/linux Cannot get Chirp to work, getting error when connecting
+title: "Yaesu FT-857D Custom Bluetooth/USB Module"
+date: 2024-09-29
+lastmod: 2024-12-16
+summary: "Trying to use the HC-06 as the module for CAT control - proof of concept Able to get FLRig, and WSJTX working on Laptop/linux Cannot get Chirp to work, getting error when connecting"
 section: wiki
-draft: false
-lastmod: '2024-12-16'
-tags:
-- yaesu
-- mods
-- radio
-- bluetooth
-- cat
-- digipi
-projectTopics:
-- ham radio
-legacyPath: /t1agybfi.html
+tags: ["yaesu","mods","radio","bluetooth","cat","digipi"]
+projectTopics: ["ham radio"]
+legacyPath: "/t1agybfi.html"
+brainId: "gdng76zt"
 ---
 
 - Trying to use the HC-06 as the module for CAT control - proof of concept

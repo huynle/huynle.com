@@ -1,11 +1,11 @@
 ---
-title: Ubuntu vs Arch Linux
-date: '2020-10-09'
-summary: Been a long time Ubuntu user and like the interface. Nothing to really complain about. - want to see which is better as a learning platform - take this opportunity to struggle with…
+title: "Ubuntu vs Arch Linux"
+date: 2020-10-09
+lastmod: 2023-01-05
+summary: "Been a long time Ubuntu user and like the interface. Nothing to really complain about. - want to see which is better as a learning platform - take this opportunity to struggle with…"
 section: wiki
-draft: false
-lastmod: '2023-01-05'
-legacyPath: /ubuntu-vs-arch.html
+legacyPath: "/ubuntu-vs-arch.html"
+brainId: "zm82ydrq"
 ---
 
 ## Goals

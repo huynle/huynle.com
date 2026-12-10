@@ -1,17 +1,13 @@
 ---
-title: Klipper Setup
-date: '2022-03-18'
-summary: Let's try klipper - Good resource here on Reddit - get config, follow compiling comment at the top of the config file, found in github src - get the Serial ID - ls /dev/serial/by-id/ -…
+title: "Klipper Setup"
+date: 2022-03-18
+lastmod: 2024-11-17
+summary: "Let's try klipper - Good resource here on Reddit - get config, follow compiling comment at the top of the config file, found in github src - get the Serial ID - ls /dev/serial/by-id/ -…"
 section: projs
-draft: false
-lastmod: '2024-11-17'
-tags:
-- klipper
-- setup
-- calibrate
-workshopTopics:
-- 3D Printers
-legacyPath: /projs/3d-printers/klipper/klipper-setup.html
+tags: ["klipper","setup","calibrate"]
+workshopTopics: ["3D Printers"]
+legacyPath: "/projs/3d-printers/klipper/klipper-setup.html"
+brainId: "zeja83f4"
 ---
 
 - Let's try klipper
@@ -44,7 +40,7 @@ legacyPath: /projs/3d-printers/klipper/klipper-setup.html
 For K8200
 
 - configuration for RAMPS 1.4 on MEGA
-  - ![RAMPS pinout](../../../../../assets/legacy/2022-03-17-05-57-40.webp)
+  - ![RAMPS pinout](../../../../../assets/brain/a6523360-e4cc-4b41-9260-a65553f679e0.webp)
   - [Arduino Mega 2560 pinout](https://content.arduino.cc/assets/Pinout-Mega2560rev3_latest.pdf?_gl=1*1kn5kb5*_ga*MTMyODg3NzY4Ny4xNjQ3NTE3ODAw*_ga_NEXN8H46L5*MTY0NzUxNzc5OS4xLjEuMTY0NzUxNzgzNy4w)
 - used configuration to get the pinout correct
 
@@ -99,8 +95,8 @@ Could be done without Accelerometer.. but its more accurate with accel.
     - `~/klipper/scripts/calibrate_shaper.py /tmp/resonances_y_*.csv -o /tmp/shaper_calibrate_y.png`
     - when executing these scripts suggested values are given
 
-![Result for X](../../../../../assets/legacy/shaper-calibrate-x.png)
-![Result for Y](../../../../../assets/legacy/shaper-calibrate-y.png)
+![Result for X](../../../../../assets/brain/8f9e86d5-013a-4695-aac4-67d071bf60c1.png)
+![Result for Y](../../../../../assets/brain/74ef8900-54c2-432b-be00-b4caf49e1560.png)
 
 ```text
 [input_shaper]
@@ -121,7 +117,7 @@ adjusting flow around the corner
 - **NOTE** check speed settings on your slicer. make sure it is fast at 100m/s. If this is not the case, check out the
   "time to cool" settings in the filament section. this could override the speed and slow down the print.
 
-![Layer Time Goal](../../../../../assets/legacy/2022-04-16-05-04-43.png)
+![Layer Time Goal](../../../../../assets/brain/870c3fab-7885-4d83-91ab-7dd4d18d017c.png)
 
 ## Square Corner Velocity (aka Jerk XY in OrcaSlicer)
 - faster speed need lower corner velocity

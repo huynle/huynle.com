@@ -1,12 +1,11 @@
 ---
-title: K40-Laser
-date: '2024-05-26'
-summary: The K40 is a typical 40-Watt Chinese laser that most laser enthusiast and hobbyist would have in their arsenal. While it is fun to play with, my initial goal of getting this laser is to…
+title: "K40-Laser"
+date: 2024-05-26
+summary: "The K40 is a typical 40-Watt Chinese laser that most laser enthusiast and hobbyist would have in their arsenal. While it is fun to play with, my initial goal of getting this laser is to…"
 section: projs
-draft: false
-workshopTopics:
-- K40 Laser
-legacyPath: /projs/k40-laser.html
+workshopTopics: ["K40 Laser"]
+legacyPath: "/projs/k40-laser.html"
+brainId: "cuv4jmn3"
 ---
 
 The K40 is a typical 40-Watt Chinese laser that most laser enthusiast

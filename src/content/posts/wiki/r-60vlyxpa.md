@@ -1,17 +1,12 @@
 ---
-title: Kobo Reader Modifications with Koreader
-date: '2023-01-21'
-summary: 'Kobo Clara 2E: 300 ppi - random freeze issues - Koko Libra 2 - Kobo Sage - stylus support'
+title: "Kobo Reader Modifications with Koreader"
+date: 2023-01-21
+lastmod: 2023-12-12
+summary: "Kobo Clara 2E: 300 ppi - random freeze issues - Koko Libra 2 - Kobo Sage - stylus support"
 section: wiki
-draft: false
-lastmod: '2023-12-12'
-tags:
-- kobo
-- reader
-- modification
-- hack
-- koreader
-legacyPath: /r-60vlyxpa.html
+tags: ["kobo","reader","modification","hack","koreader"]
+legacyPath: "/r-60vlyxpa.html"
+brainId: "ue3mek3r"
 ---
 
 Purchasing Options
@@ -124,7 +119,7 @@ Nickel is used by Kobo, so NickelMenu is not really a hack.
 - Or follow manual for KSM [steps in koreader wiki](https://github.com/koreader/koreader/wiki/Installation-on-Kobo-devices)
 
 installed all - Plato, Koreader, KFmon
-![all live in the same folder on computer](../../../assets/legacy/2023-01-22-04-23-07.png)
+![all live in the same folder on computer](../../../assets/brain/6045d825-632d-44ce-ab94-46bc3e2860aa.png)
 
 added the example nm configuration - [starting from line 197](https://github.com/pgaskin/NickelMenu/blob/v0.5.4/res/doc)
 it contains `plato` twice in the menu

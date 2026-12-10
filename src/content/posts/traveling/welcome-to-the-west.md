@@ -1,17 +1,16 @@
 ---
-title: Welcome to the West
-date: '2012-07-16'
-summary: Just this past weekend, our TNTT chapter went to the first ever Knights of Eucharist convention. With eight regions of TNTT that makes up the 1000- people at the convention, our chapter…
+title: "Welcome to the West"
+date: 2012-07-16
+summary: "Just this past weekend, our TNTT chapter went to the first ever Knights of Eucharist convention. With eight regions of TNTT that makes up the 1000- people at the convention, our chapter…"
 section: traveling
-draft: false
-adventureTopics:
-- photography
-legacyPath: /traveling/welcome_to_the_west.html
+adventureTopics: ["photography"]
+legacyPath: "/traveling/welcome_to_the_west.html"
+brainId: "cl0v0xid"
 ---
 
 Just this past weekend, our TNTT chapter went to the first ever Knights of Eucharist convention. With eight regions of TNTT that makes up the 1000- people at the convention, our chapter is part of the West side. Otherwise known as.. Mien Tay.
 
-![](../../../assets/legacy/img-4382-3-4-edit.webp)
+![](../../../assets/brain/e21b13dd-12fd-4125-a3c5-48b95794edcb.webp)
 
 *This is the St. Louis Gateway, otherwise known as the Gateway to the West. Representing TNTT from the West Side. We welcome you.*
 

@@ -1,15 +1,13 @@
 ---
-title: Upgrading K40 Controller
-date: '2019-05-03'
-summary: add in a switch to switch between a potentiometer and the PWM power from the laser for the IN line on LPS" - K40 Laser Engraver
+title: "Upgrading K40 Controller"
+date: 2019-05-03
+lastmod: 2023-05-08
+summary: "add in a switch to switch between a potentiometer and the PWM power from the laser for the IN line on LPS\" - K40 Laser Engraver"
 section: projs
-draft: false
-lastmod: '2023-05-08'
-workshopTopics:
-- K40 Laser
-categories:
-- how-tos
-legacyPath: /projs/k40-laser/upgrade-k40-controller.html
+workshopTopics: ["K40 Laser"]
+categories: ["how-tos"]
+legacyPath: "/projs/k40-laser/upgrade-k40-controller.html"
+brainId: "cwt9b8as"
 ---
 
 K40 Laser Engraver

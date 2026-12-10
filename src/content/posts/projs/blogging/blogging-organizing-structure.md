@@ -1,13 +1,12 @@
 ---
-title: Organize Notes
-date: '2022-10-14'
-summary: This structure would need to be something like.
+title: "Organize Notes"
+date: 2022-10-14
+summary: "This structure would need to be something like."
 section: projs
-draft: false
-tags:
-- outdated
+tags: ["outdated"]
 archived: true
-legacyPath: /projs/blogging/blogging-organizing-structure.html
+legacyPath: "/projs/blogging/blogging-organizing-structure.html"
+brainId: "mysbu7pa"
 ---
 
 This structure would need to be something like.

@@ -1,13 +1,12 @@
 ---
-title: Home Network - Version 1
-date: '2020-05-01'
-summary: minimal version to keep get things going
+title: "Home Network - Version 1"
+date: 2020-05-01
+lastmod: 2023-06-01
+summary: "minimal version to keep get things going"
 section: projs
-draft: false
-lastmod: '2023-06-01'
-projectTopics:
-- homelab
-legacyPath: /projs/homelab/readme.html
+projectTopics: ["homelab"]
+legacyPath: "/projs/homelab/readme.html"
+brainId: "ky2gd727"
 ---
 
 -   minimal version to keep get things going

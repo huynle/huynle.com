@@ -1,17 +1,12 @@
 ---
-title: Raspberry Pi Unifi Controler
-date: '2022-06-11'
-summary: Run this to install unifi and pi-hole + wget "https://github.com/SmokingCrop/UniFi/raw/master/install-unifi-pihole-English.sh" -O install-unifi-pihole.sh && chmod +x…
+title: "Raspberry Pi Unifi Controler"
+date: 2022-06-11
+summary: "Run this to install unifi and pi-hole + wget \"https://github.com/SmokingCrop/UniFi/raw/master/install-unifi-pihole-English.sh\" -O install-unifi-pihole.sh && chmod +x…"
 section: projs
-draft: false
-tags:
-- unifi
-- pihole
-- dns-server
-- home-network
-projectTopics:
-- homelab
-legacyPath: /projs/homelab/rpi-unifi-controller.html
+tags: ["unifi","pihole","dns-server","home-network"]
+projectTopics: ["homelab"]
+legacyPath: "/projs/homelab/rpi-unifi-controller.html"
+brainId: "bcjc330n"
 ---
 
 # Bastion Host

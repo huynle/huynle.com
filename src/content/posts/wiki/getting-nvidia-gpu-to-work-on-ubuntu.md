@@ -1,10 +1,10 @@
 ---
-title: Getting Nvidia GPU to work on Ubuntu
-date: '2023-01-05'
-summary: THIS IS THE MOST IMPORTANT ARTICLE TO READ! -
+title: "Getting Nvidia GPU to work on Ubuntu"
+date: 2023-01-05
+summary: "THIS IS THE MOST IMPORTANT ARTICLE TO READ! -"
 section: wiki
-draft: false
-legacyPath: /getting-nvidia-gpu-to-work-on-ubuntu.html
+legacyPath: "/getting-nvidia-gpu-to-work-on-ubuntu.html"
+brainId: "s58txd9l"
 ---
 
 THIS IS THE MOST IMPORTANT ARTICLE TO READ! -

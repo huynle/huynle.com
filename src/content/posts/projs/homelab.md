@@ -1,12 +1,11 @@
 ---
-title: Homelab
-date: '2023-06-01'
-summary: A location for all my home automation projects, network testing and such.
+title: "Homelab"
+date: 2023-06-01
+summary: "A location for all my home automation projects, network testing and such."
 section: projs
-draft: false
-projectTopics:
-- homelab
-legacyPath: /projs/homelab.html
+projectTopics: ["homelab"]
+legacyPath: "/projs/homelab.html"
+brainId: "wclj89j6"
 ---
 
 A location for all my home automation projects, network testing and such.

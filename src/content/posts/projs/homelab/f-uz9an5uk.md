@@ -1,16 +1,13 @@
 ---
-title: Flash IT Mode Firmware to H710P
-date: '2022-05-29'
-summary: 0. flash both linux and dos iso into two separate usb sticks 1. remove raid controller battery - and dont put it back 2. factory reset bios, pull power, pull battery, completely clear…
+title: "Flash IT Mode Firmware to H710P"
+date: 2022-05-29
+lastmod: 2023-06-01
+summary: "0. flash both linux and dos iso into two separate usb sticks 1. remove raid controller battery - and dont put it back 2. factory reset bios, pull power, pull battery, completely clear…"
 section: projs
-draft: false
-lastmod: '2023-06-01'
-tags:
-- homelab
-- r720
-projectTopics:
-- homelab
-legacyPath: /projs/homelab/f-uz9an5uk.html
+tags: ["homelab","r720"]
+projectTopics: ["homelab"]
+legacyPath: "/projs/homelab/f-uz9an5uk.html"
+brainId: "77k3qb9j"
 ---
 
 0. flash both linux and dos iso into two separate usb sticks
@@ -30,7 +27,7 @@ legacyPath: /projs/homelab/f-uz9an5uk.html
 - this will show you SAS address, take a picture of it. you need to hold on to this SAS Address...
 - **This is where i broke it**
   - Did not read the ChipRevision
-  - ![It clearly says B0](../../../../assets/legacy/2022-05-29-06-03-51.webp)
+  - ![It clearly says B0](../../../../assets/brain/c2b28402-3ae8-400f-8f54-20bed2385b9f.webp)
   - but i flashed the D1 version instead.. so.. FAILED the first time. ordered another card on ebay for $15, gonna have
     to wait.
 

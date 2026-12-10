@@ -1,16 +1,13 @@
 ---
-title: Setting up Proxmox on R720
-date: '2022-06-05'
-summary: Plan is to have server run Proxmox, with TrueNAS - TrueNAS will get HDD passthrough, hence Flash IT Mode Firmware to H710P - all proxmox and its - Get HW - DVD caddy and an old SSD for…
+title: "Setting up Proxmox on R720"
+date: 2022-06-05
+lastmod: 2023-08-31
+summary: "Plan is to have server run Proxmox, with TrueNAS - TrueNAS will get HDD passthrough, hence Flash IT Mode Firmware to H710P - all proxmox and its - Get HW - DVD caddy and an old SSD for…"
 section: projs
-draft: false
-lastmod: '2023-08-31'
-tags:
-- nvme
-- install
-projectTopics:
-- homelab
-legacyPath: /projs/homelab/f-nyvam902.html
+tags: ["nvme","install"]
+projectTopics: ["homelab"]
+legacyPath: "/projs/homelab/f-nyvam902.html"
+brainId: "54uy1dkj"
 ---
 
 - Plan is to have server run Proxmox, with TrueNAS
@@ -94,7 +91,7 @@ root@beast:~#
 
 - reinstalled windows, for a main dev machine. mainly fusion 360
   - install without a problem, keys things to remember to setup from the GET GO is UEFI + without UEFI, Q35 machine. We wont able to do GPU passthrough
-    ![Windows11 settings](../../../../assets/legacy/2022-06-11-04-05-34.png)
+    ![Windows11 settings](../../../../assets/brain/587d137d-566b-4e86-b0ba-746cf6140d57.png)
 
 
 ## Backup and Restore Proxmox
@@ -106,7 +103,7 @@ NOTE: this can only be done on the same hardware!!!!
 2. backup and restore script [GitHub - huynle/proxmox-stuff: This is a collection of stuff that I wrote for Proxmox.](https://github.com/huynle/proxmox-stuff)
 3. setup monthly cronjob, by putting the script in `/etc/cron.monthly/`
 
-![image](../../../../assets/legacy/2023-05-31-06-19-13.png "proof")
+![image](../../../../assets/brain/1499557a-f5d9-4eaf-9268-1dd278a58eea.png "proof")
 
 ## Troubleshoot
 

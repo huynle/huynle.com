@@ -1,13 +1,12 @@
 ---
-title: Klipper Macros
-date: '2021-11-07'
-summary: Setting up and Tutorials here and good place to learn all the macros on github - uses Jinja templating language
+title: "Klipper Macros"
+date: 2021-11-07
+lastmod: 2023-03-21
+summary: "Setting up and Tutorials here and good place to learn all the macros on github - uses Jinja templating language"
 section: projs
-draft: false
-lastmod: '2023-03-21'
-workshopTopics:
-- 3D Printers
-legacyPath: /projs/3d-printers/klipper/macros.html
+workshopTopics: ["3D Printers"]
+legacyPath: "/projs/3d-printers/klipper/macros.html"
+brainId: "xfeoep0l"
 ---
 
 Setting up and Tutorials [here](https://klipper.discourse.group/t/macro-creation-tutorial/30/5)

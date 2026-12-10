@@ -1,16 +1,13 @@
 ---
-title: Adventure - Defined
-date: '2013-02-26'
-summary: The Great Sand Dunes National Park
+title: "Adventure - Defined"
+date: 2013-02-26
+summary: "The Great Sand Dunes National Park"
 section: traveling
-draft: false
-tags:
-- colorado
-adventureTopics:
-- photography
-categories:
-- outdoor
-legacyPath: /traveling/adventure_defined.html
+tags: ["colorado"]
+adventureTopics: ["photography"]
+categories: ["outdoor"]
+legacyPath: "/traveling/adventure_defined.html"
+brainId: "07m5i0wj"
 ---
 
 The Great Sand Dunes National Park
@@ -38,4 +35,3 @@ The 'adventure' did not stop there. On the sign, there was a map that had a dest
 Long story short. We finally reached the Sand Dunes National Park (picture above) and realized we came in from the forest service road. It was a shorter distance, but by no mean it was faster. We reached our campsite at about 3am, set up tent, slept in the nice and cozy sub-zero bags while the temperature was below freezing outside. Before sunrise, we were up and about doing our morning businesses. As we packed up and headed into the dunes, the sun was just inching over the mountains behind us.
 
 Like all adventures... it was the journey that made it the worthwhile. =]
-

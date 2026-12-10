@@ -1,11 +1,11 @@
 ---
-title: Github Awesome
-date: '2017-04-27'
-summary: scan through this awesome list!!
+title: "Github Awesome"
+date: 2017-04-27
+lastmod: 2023-01-05
+summary: "scan through this awesome list!!"
 section: wiki
-draft: false
-lastmod: '2023-01-05'
-legacyPath: /github-awesome.html
+legacyPath: "/github-awesome.html"
+brainId: "ela13uwo"
 ---
 
 scan through this awesome list!! <https://github.com/sindresorhus/awesome>

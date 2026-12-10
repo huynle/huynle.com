@@ -1,13 +1,12 @@
 ---
-title: code-snippets
-date: '2016-10-13'
-summary: '![]() allows you to upload images to ghost'
+title: "code-snippets"
+date: 2016-10-13
+lastmod: 2023-01-05
+summary: "![]() allows you to upload images to ghost"
 section: wiki
-draft: false
-lastmod: '2023-01-05'
-categories:
-- resources
-legacyPath: /code-snippets.html
+categories: ["resources"]
+legacyPath: "/code-snippets.html"
+brainId: "kntr4ywh"
 ---
 
 ```text

@@ -1,15 +1,13 @@
 ---
-title: Scratchpad for Homelab
-date: '2020-04-17'
-summary: hassio running on VM - esphome installed
+title: "Scratchpad for Homelab"
+date: 2020-04-17
+lastmod: 2023-06-01
+summary: "hassio running on VM - esphome installed"
 section: projs
-draft: false
-lastmod: '2023-06-01'
-projectTopics:
-- homelab
-categories:
-- home automation
-legacyPath: /projs/homelab/scratchpad.html
+projectTopics: ["homelab"]
+categories: ["home automation"]
+legacyPath: "/projs/homelab/scratchpad.html"
+brainId: "r3lpz2yh"
 ---
 
 ## Initial setup
@@ -227,4 +225,3 @@ this means direct access to `hassio_cli`
 + path laptop --> usb hub --> cat5e connector --> cat6 cable --> cat5e connector --> wall plate --> cat6 -->
   patch panel --> switch
 + problem comes in with the cat6 cable and two cat5e connectors
-

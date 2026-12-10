@@ -1,13 +1,12 @@
 ---
-title: Voron 0.1 Mods
-date: '2021-11-07'
-summary: add raspberry pi camera + thinking of switching to hacked Wyze v2 for better night vision + added chamber temp sensor + ds18b20 sensor
+title: "Voron 0.1 Mods"
+date: 2021-11-07
+lastmod: 2023-03-20
+summary: "add raspberry pi camera + thinking of switching to hacked Wyze v2 for better night vision + added chamber temp sensor + ds18b20 sensor"
 section: projs
-draft: false
-lastmod: '2023-03-20'
-workshopTopics:
-- 3D Printers
-legacyPath: /projs/3d-printers/voron-0.1/mods.html
+workshopTopics: ["3D Printers"]
+legacyPath: "/projs/3d-printers/voron-0.1/mods.html"
+brainId: "fasn1lpt"
 ---
 
 + add raspberry pi camera
@@ -46,13 +45,13 @@ this is cleaner, and faster
   `SET_LED LED=neo RED=1 GREEN=0 BLUE=0 INDEX=5 TRANSMIT=0` address LED 5, to be purple, but dont
   turn on the light yet.
 
-![dedicated pin](../../../../../assets/legacy/2023-03-09-06-28-11.webp)
+![dedicated pin](../../../../../assets/brain/e18c0fa8-62b5-4767-acfe-d6f0bca6eb88.webp)
 
 ## Logs
 
 ### Sat 03/18/2023
 + 06:11 adding buttons to front face -- Klipper Gcode Buttons with Raspberry Pi GPIO
-    + ![buttons connections](../../../../../assets/legacy/2023-03-18-06-12-03.webp)
+    + ![buttons connections](../../../../../assets/brain/b2b99739-dc44-4d9b-a7d3-399ad006eea8.webp)
     + Buttons are connected in order, from left to right on the front face
       + extruder - gpio18
       + heat bed - gpio23

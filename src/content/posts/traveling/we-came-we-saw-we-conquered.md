@@ -1,16 +1,12 @@
 ---
-title: We Came. We Saw. We Conquered.
-date: '2013-02-14'
-summary: Lets pick up where we left off eh?
+title: "We Came. We Saw. We Conquered."
+date: 2013-02-14
+summary: "Lets pick up where we left off eh?"
 section: traveling
-draft: false
-tags:
-- backpacking
-- moab
-- national-park
-adventureTopics:
-- photography
-legacyPath: /traveling/we_came_we_saw_we_conquered.html
+tags: ["backpacking","moab","national-park"]
+adventureTopics: ["photography"]
+legacyPath: "/traveling/we_came_we_saw_we_conquered.html"
+brainId: "vkix5brd"
 ---
 
 Lets pick up where we left off eh?

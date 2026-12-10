@@ -1,13 +1,12 @@
 ---
-title: Settng up PiHole with Unifi
-date: '2022-06-12'
-summary: 'Flush DNS : ssh into pihole and run pihole restartdns'
+title: "Settng up PiHole with Unifi"
+date: 2022-06-12
+lastmod: 2023-06-01
+summary: "Flush DNS : ssh into pihole and run pihole restartdns"
 section: projs
-draft: false
-lastmod: '2023-06-01'
-projectTopics:
-- homelab
-legacyPath: /projs/homelab/l-80ht0a6x.html
+projectTopics: ["homelab"]
+legacyPath: "/projs/homelab/l-80ht0a6x.html"
+brainId: "5yny5jp0"
 ---
 
 # Setting up PiHole

@@ -1,10 +1,10 @@
 ---
-title: Embedded Scratchpad
-date: '2023-01-05'
-summary: Extremely useful article -
+title: "Embedded Scratchpad"
+date: 2023-01-05
+summary: "Extremely useful article -"
 section: wiki
-draft: false
-legacyPath: /embedded-scratchpad.html
+legacyPath: "/embedded-scratchpad.html"
+brainId: "3ok8ni44"
 ---
 
 ## Embedded Things to Consider

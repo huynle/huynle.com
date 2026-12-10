@@ -1,13 +1,12 @@
 ---
-title: Git Workflow
-date: '2016-09-30'
-summary: The two essentially do the same thing. the difference is that rebase makes the history linear. This is good when you are developing on your own branches, but not good when we you working…
+title: "Git Workflow"
+date: 2016-09-30
+lastmod: 2023-05-31
+summary: "The two essentially do the same thing. the difference is that rebase makes the history linear. This is good when you are developing on your own branches, but not good when we you working…"
 section: wiki
-draft: false
-lastmod: '2023-05-31'
-categories:
-- Learnings
-legacyPath: /git-workflow.html
+categories: ["Learnings"]
+legacyPath: "/git-workflow.html"
+brainId: "922xrq1l"
 ---
 
 ## Merging vs. Rebasing
@@ -201,4 +200,3 @@ and local repo.
 # Whitelist the file you're interested in. 
 !*.cocci
 ```
-

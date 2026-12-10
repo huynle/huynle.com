@@ -1,16 +1,12 @@
 ---
-title: Remote Control of Rigol DS1054z Oscilloscope
-date: '2024-12-02'
-summary: Controlling the Rigol DS1054z oscilloscope remotely can be incredibly useful for automation, data collection, and analysis. This post outlines the steps I took to set up remote access to…
+title: "Remote Control of Rigol DS1054z Oscilloscope"
+date: 2024-12-02
+summary: "Controlling the Rigol DS1054z oscilloscope remotely can be incredibly useful for automation, data collection, and analysis. This post outlines the steps I took to set up remote access to…"
 section: wiki
-draft: false
-tags:
-- remote
-- oscilloscope
-- rigol
-projectTopics:
-- homelab
-legacyPath: /31bk9lkw.html
+tags: ["remote","oscilloscope","rigol"]
+projectTopics: ["homelab"]
+legacyPath: "/31bk9lkw.html"
+brainId: "wajnpb51"
 ---
 
 # Remote Control of Rigol DS1054z Oscilloscope

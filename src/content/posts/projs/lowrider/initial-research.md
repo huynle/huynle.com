@@ -1,16 +1,15 @@
 ---
-title: Initial Research of LowRider 3
-date: '2021-11-07'
-summary: is to take on 4x8 sheets when needed, if not will stick with 4x2 or 4x4 table - make the table expandable in the y direction - adjustable belt for y-axis to take on 4x2, 4x4, or 4x8…
+title: "Initial Research of LowRider 3"
+date: 2021-11-07
+lastmod: 2023-02-18
+summary: "is to take on 4x8 sheets when needed, if not will stick with 4x2 or 4x4 table - make the table expandable in the y direction - adjustable belt for y-axis to take on 4x2, 4x4, or 4x8…"
 section: projs
-draft: false
-lastmod: '2023-02-18'
-workshopTopics:
-- CNC
-legacyPath: /projs/lowrider/initial-research.html
+workshopTopics: ["CNC"]
+legacyPath: "/projs/lowrider/initial-research.html"
+brainId: "tp5ft2uw"
 ---
 
-![inspiration picture](../../../../assets/legacy/2023-01-02-06-13-55.webp)
+![inspiration picture](../../../../assets/brain/067d2bb9-07f4-41da-9a4a-b0d9a1a9ec15.webp)
 
 ## Goals
 
@@ -22,7 +21,7 @@ legacyPath: /projs/lowrider/initial-research.html
 ## Design Modifications
 
 - Y-axis the the expandable axis
-- ![Something like this](../../../../assets/legacy/2022-05-25-05-25-33.webp)
+- ![Something like this](../../../../assets/brain/c24b2742-f8f2-4d84-ac94-79be0378fd80.webp)
 
 ### Dual Carriage (IDEX)
 
@@ -32,11 +31,11 @@ legacyPath: /projs/lowrider/initial-research.html
 ## Collapsible Supporting Table
 
 - [Design inspiration from forum](https://forum.v1e.com/t/portable-lowrider-in-annapolis/27500)
-  * ![basic frame](../../../../assets/legacy/2023-02-18-05-04-08.webp)
-  * ![setup 1](../../../../assets/legacy/2023-02-18-05-04-17.webp)
-  * ![setup 2](../../../../assets/legacy/2023-02-18-05-04-28.webp)
-  * ![setup 3](../../../../assets/legacy/2023-02-18-05-04-48.webp)
-  * ![setup 3](../../../../assets/legacy/2023-02-18-05-04-58.webp)
+  * ![basic frame](../../../../assets/brain/a45bb60d-cc62-4c8d-b987-bdd09bd538d9.webp)
+  * ![setup 1](../../../../assets/brain/6f10e753-122e-47c5-b418-224dec2b546f.webp)
+  * ![setup 2](../../../../assets/brain/8678215a-5ba5-4af4-9787-5f7c9a749a0e.webp)
+  * ![setup 3](../../../../assets/brain/a37558c1-107c-44c0-827a-15d0a6a4fdcd.webp)
+  * ![setup 3](../../../../assets/brain/b0ebde02-cf86-451c-af8d-9455d481c7b6.webp)
 
 - minimal floor space for 4x8 sheet
   - https://youtu.be/oSTO3ugrU6Y
@@ -44,9 +43,9 @@ legacyPath: /projs/lowrider/initial-research.html
   - here is the [design file](https://forum.v1engineering.com/t/portable-lowrider-in-annapolis/27500)
 - Sits on sawhorses for the full 4x8
 - Laminated plywood for strength
-  - ![Laminated](../../../../assets/legacy/2022-05-24-06-24-04.webp)
-  - ![side view](../../../../assets/legacy/2022-05-24-06-24-20.webp)
-  - ![assembled](../../../../assets/legacy/2022-05-24-06-24-49.webp)
+  - ![Laminated](../../../../assets/brain/ee5587e8-c830-4cb5-a864-6de9c65c595d.webp)
+  - ![side view](../../../../assets/brain/6cf7718c-5e13-47b0-9422-05a0035a2767.webp)
+  - ![assembled](../../../../assets/brain/552021c4-fc59-4113-ad08-14e1720b47ec.webp)
 - unistrut for railing
   - use 1.5", the narrower 3/4" was [not recommended](https://forum.v1engineering.com/t/portable-lowrider-in-annapolis/27500/42?u=dacrazyazn) by og designer
 - use modular furniture clips to hold parts together
@@ -54,7 +53,7 @@ legacyPath: /projs/lowrider/initial-research.html
 - tensioner design
   - note that the Lowrider3 has a different belt system than Lowrider2
     - reconsider table design
-  - ![look at belt, it is on the table](../../../../assets/legacy/2022-05-25-06-22-21.webp)
+  - ![look at belt, it is on the table](../../../../assets/brain/72ad246c-6800-4186-a261-9b0764a195bf.webp)
 
 ## Laser Mounting
 
@@ -65,7 +64,7 @@ legacyPath: /projs/lowrider/initial-research.html
 ### Electronics
 
 - enclosure
-  - something like ![this](../../../../assets/legacy/2023-02-18-05-10-05.webp)
+  - something like ![this](../../../../assets/brain/244539c9-53f1-4468-9c19-a81b6df80560.webp)
     - [link here](https://www.printables.com/model/277219-lowrider-3-cnc-control-box-case-for-btt-skr-14-tur)
     - [original post here](https://forum.v1e.com/t/lowrider-3-cnc-control-box-case-for-btt-skr-1-4-turbo-board-raspberry-pi-4b-and-btt-tft35-e3-touchscreen-v1-3-5/34479)
 - reuse old parts?

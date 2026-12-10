@@ -1,11 +1,11 @@
 ---
-title: Blogging Framework
-date: '2023-01-31'
-summary: Hugo track by version, not the latest - install by using precompiled binary from github to specific version - allow to see problems before the whole thing gets published - ZK to help…
+title: "Blogging Framework"
+date: 2023-01-31
+summary: "Hugo track by version, not the latest - install by using precompiled binary from github to specific version - allow to see problems before the whole thing gets published - ZK to help…"
 section: projs
-draft: false
 archived: true
-legacyPath: /projs/blogging/blogging-framework.html
+legacyPath: "/projs/blogging/blogging-framework.html"
+brainId: "d4uydcym"
 ---
 
 - Hugo track by version, not the latest

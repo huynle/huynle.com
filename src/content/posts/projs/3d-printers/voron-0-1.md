@@ -1,13 +1,12 @@
 ---
-title: Voron 0.1 Main Page
-date: '2021-11-07'
-summary: Documentation for all Voron 0.1 related posts
+title: "Voron 0.1 Main Page"
+date: 2021-11-07
+lastmod: 2023-05-08
+summary: "Documentation for all Voron 0.1 related posts"
 section: projs
-draft: false
-lastmod: '2023-05-08'
-workshopTopics:
-- 3D Printers
-legacyPath: /projs/3d-printers/voron-0.1.html
+workshopTopics: ["3D Printers"]
+legacyPath: "/projs/3d-printers/voron-0.1.html"
+brainId: "8upn3h5p"
 ---
 
 Documentation for all Voron 0.1 related posts
@@ -30,12 +29,12 @@ Documentation for all Voron 0.1 related posts
 
 - 10:11 Updated and things got out of wack
 
-  1. `make menuconfig` - ![for board firmware](../../../../assets/legacy/2022-12-03-10-11-41.png)
+  1. `make menuconfig` - ![for board firmware](../../../../assets/brain/e56f0b73-214d-4d1d-8369-bdf9d92a02a6.png)
 
   - get `~/klipper/out/klipper.bin` file and write as `firmware.bin` to
     sdcard
 
-  2. ![this is the error](../../../../assets/legacy/2022-12-04-07-01-34.png)
+  2. ![this is the error](../../../../assets/brain/7e39de51-50db-4c28-91dd-2156f26a4f08.png)
      since we are using the rpi as another mcu to measure chamber temp, we need
      to `flash` the rpi for `klipper_host_mcu`
      these are the lines in questions
@@ -47,7 +46,7 @@ Documentation for all Voron 0.1 related posts
 
   `make menuconfig` again, and this time change to `linux process`
 
-  ![for linux process](../../../../assets/legacy/2022-12-03-10-20-21.png)
+  ![for linux process](../../../../assets/brain/c0a10a6c-20fe-4e35-a271-1c5fe2dada07.png)
 
   ```sh
   sudo service klipper stop

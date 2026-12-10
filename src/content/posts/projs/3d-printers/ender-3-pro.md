@@ -1,12 +1,11 @@
 ---
-title: Ender 3 Pro 3D Printer
-date: '2024-05-16'
-summary: Need this 3d printer to be a tool. No more tinkering.
+title: "Ender 3 Pro 3D Printer"
+date: 2024-05-16
+summary: "Need this 3d printer to be a tool. No more tinkering."
 section: projs
-draft: false
-workshopTopics:
-- 3D Printers
-legacyPath: /projs/3d-printers/ender-3-pro.html
+workshopTopics: ["3D Printers"]
+legacyPath: "/projs/3d-printers/ender-3-pro.html"
+brainId: "wdfpkajo"
 ---
 
 I bought the Velleman K8200 3D Printer back in 2014 for tinkering and getting my feet wet into the 3D printing world.
@@ -15,7 +14,7 @@ but not consistent as I would like it to be. Since I'm looking to start the Tear
 printer to just work. Set a print, and let it run. So, this is the start of the Ender 3 V2.
 
 Ender Pro Board is V.4.2.2, the same board as the Ender3V2 (except with noisy driver)
-![picture](../../../../assets/legacy/2022-12-04-04-35-35.png)
+![picture](../../../../assets/brain/8dcf399c-c021-4512-b019-037582187fc7.png)
 
 ---
 
@@ -25,7 +24,7 @@ Ender Pro Board is V.4.2.2, the same board as the Ender3V2 (except with noisy dr
 
 - 10:20 Had a problem upgrade klipper/mainsail and such. had to recompile
   `make menuconfig`
-  ![menuconfig](../../../../assets/legacy/2022-12-03-11-14-20.png)
+  ![menuconfig](../../../../assets/brain/6c2261ca-187e-4ec8-be5f-4c013cce250d.png)
 
   run `make`, and grab `klipper.bin` into sdcard as `firmware.bin`
 
@@ -43,7 +42,7 @@ Ender Pro Board is V.4.2.2, the same board as the Ender3V2 (except with noisy dr
   did not work
 - 07:15 Issue was here.. with `adxl` and `mcu`. This was enabled awhile ago to
   get the adxl to work. had to comment out to get it to run again.
-  ![updated config, this this back on when need to use adxl](../../../../assets/legacy/2022-12-04-07-15-41.png)
+  ![updated config, this this back on when need to use adxl](../../../../assets/brain/0e418011-7d82-4482-9601-db27933fa3c1.png)
 - 14:05 Fixed some of the `moonraker` issues
   - need to look more into the configurations folder. and how things are being
     migrated to `~/printer_data` - read more [here](https://github.com/Arksine/moonraker/blob/master/docs/installation.md)
@@ -52,7 +51,7 @@ Ender Pro Board is V.4.2.2, the same board as the Ender3V2 (except with noisy dr
 ### Sat 12/10/2022
 - 06:53 Problem with temperature spikes of the extruder, it turns out that the
   thermistor was shorting when the printer was moving around. ![teflon tube
-broke causing the short](../../../../assets/legacy/2022-12-10-06-55-23.webp)
+broke causing the short](../../../../assets/brain/a672a55b-05d0-4e58-9f63-74ebe154bafc.webp)
 ### Sun 02/19/2023
 + 05:03 Updated so that raspberry pi zero sits inside metal enclosure with 24v->5v converter.
 + The problem now is that, i would have to leave the Ender3 fan humming if i wanted to get access to klipper screen.
@@ -66,4 +65,3 @@ broke causing the short](../../../../assets/legacy/2022-12-10-06-55-23.webp)
     + [thingiverse](https://www.thingiverse.com/thing:3816051)
     + [all metal bracket](https://www.amazon.com/gp/product/B09KG8MMQ2/ref=ewc_pr_img_1?smid=A1KV0TB4B246Q1&psc=1)
     + [from creality](https://www.amazon.com/Creality-Extruder-Upgrade-Assembled-Carriage/dp/B08NZQJD4V/ref=pd_ci_mcx_pspc_dp_d_2_t_3?pd_rd_w=BqZPa&content-id=amzn1.sym.568f3b6b-5aad-4bfd-98ee-d827f03151e4&pf_rd_p=568f3b6b-5aad-4bfd-98ee-d827f03151e4&pf_rd_r=KCAJNX06HQVZGGKWA2FE&pd_rd_wg=GEdfl&pd_rd_r=d8aff1c7-4d1a-43c4-b585-53ecba6447ed&pd_rd_i=B08NZQJD4V)
-

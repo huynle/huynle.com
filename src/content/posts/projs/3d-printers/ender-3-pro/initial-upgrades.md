@@ -1,16 +1,13 @@
 ---
-title: Initial Upgrades
-date: '2022-03-14'
-summary: Track of things I've added to the Ender 3 V2 to make it work the way I want it to work.
+title: "Initial Upgrades"
+date: 2022-03-14
+lastmod: 2022-12-03
+summary: "Track of things I've added to the Ender 3 V2 to make it work the way I want it to work."
 section: projs
-draft: false
-lastmod: '2022-12-03'
-tags:
-- 3dprinter
-- upgrades
-workshopTopics:
-- 3D Printers
-legacyPath: /projs/3d-printers/ender-3-pro/initial-upgrades.html
+tags: ["3dprinter","upgrades"]
+workshopTopics: ["3D Printers"]
+legacyPath: "/projs/3d-printers/ender-3-pro/initial-upgrades.html"
+brainId: "hbkegz8q"
 ---
 
 Track of things I've added to the Ender 3 V2 to make it work the way I want it to work.

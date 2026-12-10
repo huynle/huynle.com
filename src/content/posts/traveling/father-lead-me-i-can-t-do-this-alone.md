@@ -1,15 +1,14 @@
 ---
-title: Father, Lead Me, I Can't Do this Alone
-date: '2012-09-08'
-summary: 3rd day in Moab, Utah.
+title: "Father, Lead Me, I Can't Do this Alone"
+date: 2012-09-08
+summary: "3rd day in Moab, Utah."
 section: traveling
-draft: false
-adventureTopics:
-- photography
-legacyPath: /traveling/father_lead_me_i_can_t_do_this_alone.html
+adventureTopics: ["photography"]
+legacyPath: "/traveling/father_lead_me_i_can_t_do_this_alone.html"
+brainId: "8o9yzelh"
 ---
 
-![Cairn in cave at Joint Trail](../../../assets/legacy/img-0656-7-8.webp)
+![Cairn in cave at Joint Trail](../../../assets/brain/bb67eea5-addb-429c-9428-7e45313dbc26.webp)
 
 3rd day in Moab, Utah.
 

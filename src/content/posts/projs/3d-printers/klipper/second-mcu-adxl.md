@@ -1,17 +1,16 @@
 ---
-title: Secondary MCU for AXDL
-date: '2021-11-07'
-summary: initial plan - - found out that the attiny85 is not a supported device in klipper. - using atmega328p dev board instead
+title: "Secondary MCU for AXDL"
+date: 2021-11-07
+lastmod: 2023-02-09
+summary: "initial plan - - found out that the attiny85 is not a supported device in klipper. - using atmega328p dev board instead"
 section: projs
-draft: false
-lastmod: '2023-02-09'
-workshopTopics:
-- 3D Printers
-legacyPath: /projs/3d-printers/klipper/second-mcu-adxl.html
+workshopTopics: ["3D Printers"]
+legacyPath: "/projs/3d-printers/klipper/second-mcu-adxl.html"
+brainId: "5jawtqwz"
 ---
 
 - initial plan
-  - ![left - ADXL, middle - digispark attiny85, right - voltage regulator](../../../../../assets/legacy/2022-05-18-05-55-44.webp)
+  - ![left - ADXL, middle - digispark attiny85, right - voltage regulator](../../../../../assets/brain/63132095-77ad-4a48-b35d-420c63e91240.webp)
   - found out that the attiny85 is not a supported device in klipper.
     - using atmega328p dev board instead
 
@@ -30,7 +29,7 @@ flash:w:firmware.hex:i
 
 # Using Arduino Nano Atmega328P
 
-- ![Pinout for Nano Atmega328P](../../../../../assets/legacy/2022-05-20-07-24-59.webp)
+- ![Pinout for Nano Atmega328P](../../../../../assets/brain/443b8db7-388a-40a1-8b24-06ebbd020e2a.webp)
 - adxl345 - this on has on board voltage regulator
 - adxl is using could be using SPI or I2C
 
@@ -69,13 +68,13 @@ probe_points:
 ```
 
 - Final product
-  ![front](../../../../../assets/legacy/2022-05-21-10-55-55.webp)
-  ![Back](../../../../../assets/legacy/2022-05-21-10-55-39.webp)
+  ![front](../../../../../assets/brain/024bf0a3-0723-4193-ba87-9721c7586c8f.webp)
+  ![Back](../../../../../assets/brain/13a9b1fa-cbbe-4523-a987-ee9cd0277d0d.webp)
 
 # Things to note for reference
 
 - Compare with Pi Pico
-  - ![Pinout for reference](../../../../../assets/legacy/2022-05-21-05-55-59.png)
+  - ![Pinout for reference](../../../../../assets/brain/6e752037-7493-40ef-82f3-7c999a4ba175.png)
     | ADXL345 pin | RPi Pico pin name | spi0a | spi0b | spi0c | spi1a | spi1b |
     |-------------|-------------------|---------|----------|-----------|-----------|-----------|
     | GND | GND | 38 | 38 | 38 | 38 | 38 |

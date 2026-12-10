@@ -1,12 +1,11 @@
 ---
-title: K8200 3D Printer
-date: '2023-05-08'
-summary: It's time to upgrade the K8200!
+title: "K8200 3D Printer"
+date: 2023-05-08
+summary: "It's time to upgrade the K8200!"
 section: projs
-draft: false
-workshopTopics:
-- 3D Printers
-legacyPath: /projs/3d-printers/velleman-k8200.html
+workshopTopics: ["3D Printers"]
+legacyPath: "/projs/3d-printers/velleman-k8200.html"
+brainId: "5v2e1qhf"
 ---
 
 It's time to upgrade the K8200!

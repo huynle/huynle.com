@@ -1,13 +1,12 @@
 ---
-title: Emacs - Using Emacs and Ox-Hugo
-date: '2022-10-14'
-summary: 'with the use of triple brackets, the expansion happens during EXPORT might be worth it to check this out GitHub - fniessen/org-macros: Macros for Org mode'
+title: "Emacs - Using Emacs and Ox-Hugo"
+date: 2022-10-14
+summary: "with the use of triple brackets, the expansion happens during EXPORT might be worth it to check this out GitHub - fniessen/org-macros: Macros for Org mode"
 section: projs
-draft: false
-tags:
-- outdated
+tags: ["outdated"]
 archived: true
-legacyPath: /projs/blogging/blogging-using-emacs-and-ox-hugo.html
+legacyPath: "/projs/blogging/blogging-using-emacs-and-ox-hugo.html"
+brainId: "71otjp35"
 ---
 
 ## Macro Replacement

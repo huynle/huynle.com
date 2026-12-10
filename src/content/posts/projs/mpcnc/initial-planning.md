@@ -1,13 +1,12 @@
 ---
-title: Initial Planning
-date: '2021-11-07'
-summary: Initial planning to get MPCNC up and running
+title: "Initial Planning"
+date: 2021-11-07
+lastmod: 2024-05-26
+summary: "Initial planning to get MPCNC up and running"
 section: projs
-draft: false
-lastmod: '2024-05-26'
-workshopTopics:
-- CNC
-legacyPath: /projs/mpcnc/initial-planning.html
+workshopTopics: ["CNC"]
+legacyPath: "/projs/mpcnc/initial-planning.html"
+brainId: "246ehmgz"
 ---
 
 # Parts

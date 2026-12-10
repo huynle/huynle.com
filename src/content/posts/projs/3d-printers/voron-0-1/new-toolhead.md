@@ -1,13 +1,12 @@
 ---
-title: Mini-After Sherpa Toolhead
-date: '2021-11-07'
-summary: The Extruder + Sherpa-Mini-Extruder + lightweight, easy to service extruder
+title: "Mini-After Sherpa Toolhead"
+date: 2021-11-07
+lastmod: 2023-01-05
+summary: "The Extruder + Sherpa-Mini-Extruder + lightweight, easy to service extruder"
 section: projs
-draft: false
-lastmod: '2023-01-05'
-workshopTopics:
-- 3D Printers
-legacyPath: /projs/3d-printers/voron-0.1/new-toolhead.html
+workshopTopics: ["3D Printers"]
+legacyPath: "/projs/3d-printers/voron-0.1/new-toolhead.html"
+brainId: "eaclnc9v"
 ---
 
 The Extruder

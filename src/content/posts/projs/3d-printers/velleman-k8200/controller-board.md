@@ -1,15 +1,13 @@
 ---
-title: Upgrade K8200 Controller Board
-date: '2016-09-08'
-summary: I realized it takes a very long time for the heated-bed to get up to temperature and start printing. This was one of the main reason why I did not use it as often as I originally intended.
+title: "Upgrade K8200 Controller Board"
+date: 2016-09-08
+lastmod: 2023-05-08
+summary: "I realized it takes a very long time for the heated-bed to get up to temperature and start printing. This was one of the main reason why I did not use it as often as I originally intended."
 section: projs
-draft: false
-lastmod: '2023-05-08'
-workshopTopics:
-- 3D Printers
-categories:
-- projects 3d-printer
-legacyPath: /projs/3d-printers/velleman-k8200/controller_board.html
+workshopTopics: ["3D Printers"]
+categories: ["projects 3d-printer"]
+legacyPath: "/projs/3d-printers/velleman-k8200/controller_board.html"
+brainId: "xgrvkcyl"
 ---
 
 I realized it takes a very long time for the heated-bed to get up to

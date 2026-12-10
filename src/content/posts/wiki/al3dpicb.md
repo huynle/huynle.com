@@ -1,17 +1,13 @@
 ---
-title: GNU Radio Companion
-date: '2024-11-06'
-summary: Explore GNU Radio Companion is a graphical interface for GNU Radio, enabling users to visually create and modify signal processing flows for tasks like filtering and modulation.
+title: "GNU Radio Companion"
+date: 2024-11-06
+lastmod: 2024-11-07
+summary: "Explore GNU Radio Companion is a graphical interface for GNU Radio, enabling users to visually create and modify signal processing flows for tasks like filtering and modulation."
 section: wiki
-draft: false
-lastmod: '2024-11-07'
-tags:
-- radio
-- audio
-- analyzer
-projectTopics:
-- toolbox
-legacyPath: /al3dpicb.html
+tags: ["radio","audio","analyzer"]
+projectTopics: ["toolbox"]
+legacyPath: "/al3dpicb.html"
+brainId: "0q3lqibb"
 ---
 
 GNU Radio Companion is a graphical user interface for GNU Radio, a software development toolkit

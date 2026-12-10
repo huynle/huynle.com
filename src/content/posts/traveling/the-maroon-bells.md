@@ -1,19 +1,17 @@
 ---
-title: The Maroon Bells
-date: '2013-08-30'
-summary: Trip to Montana? Nawh! I'll do you one better! The Colorado Maroon Bells!
+title: "The Maroon Bells"
+date: 2013-08-30
+summary: "Trip to Montana? Nawh! I'll do you one better! The Colorado Maroon Bells!"
 section: traveling
-draft: false
-tags:
-- national-park
-adventureTopics:
-- photography
-legacyPath: /traveling/the_maroon_bells.html
+tags: ["national-park"]
+adventureTopics: ["photography"]
+legacyPath: "/traveling/the_maroon_bells.html"
+brainId: "y3ngyow6"
 ---
 
 Trip to Montana? Nawh! I'll do you one better! The Colorado Maroon Bells!
 
-![](../../../assets/legacy/img-9351.webp)
+![](../../../assets/brain/dea43cdb-38e6-46af-b72e-2238233a4b54.webp)
 
 <br />
 

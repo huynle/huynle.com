@@ -1,15 +1,14 @@
 ---
-title: Moab, Utah
-date: '2012-06-19'
-summary: We spend months before that Monday of Memorial Day, thinking about the trip, gathering up the gears and getting people to be on the same boat. It was determined that no matter what…
+title: "Moab, Utah"
+date: 2012-06-19
+summary: "We spend months before that Monday of Memorial Day, thinking about the trip, gathering up the gears and getting people to be on the same boat. It was determined that no matter what…"
 section: traveling
-draft: false
-adventureTopics:
-- photography
-legacyPath: /traveling/moab_utah.html
+adventureTopics: ["photography"]
+legacyPath: "/traveling/moab_utah.html"
+brainId: "5ul58mxh"
 ---
 
-![Moab landscape](../../../assets/legacy/img-0772-edit-3-edit-4-edit.webp)
+![Moab landscape](../../../assets/brain/38af735f-0861-4ffc-a4bb-926dee2ea5ac.webp)
 
 We spend months before that Monday of Memorial Day, thinking about the trip, gathering up the gears and getting people to be on the same boat. It was determined that no matter what happened, the trip will be started and finished that week.
 
