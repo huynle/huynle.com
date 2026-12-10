@@ -17,6 +17,7 @@ import { mkdir, readdir, readFile, rm, rmdir, writeFile } from 'node:fs/promises
 import { dirname, join, posix } from 'node:path';
 import { htmlToHast, markdownToMdast } from 'satteri';
 import { scanText } from './scan.mjs';
+import { dropMarkdownImages, unwrapMarkdownLinks } from '../../src/lib/inline-markdown.ts';
 
 export type BrainEntry = {
   id: string;
@@ -141,10 +142,9 @@ const LINKS_HEADING = /^##\s+links\s*$/i;
 const LINK_ITEM = /^\s*[-*+]\s+\[([^\]]+)\]\(([^)\s]+)\)\s*$/;
 const NOT_PARAGRAPH = /^(?:#{1,6}\s|[-*+]\s|\d+[.)]\s|>|```|~~~|\||!\[|<)/;
 
-function stripInline(text: string): string {
-  return text
-    .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+/** Plain-text summary from Markdown: images dropped, links unwrapped, emphasis markers and backticks removed. */
+export function stripInline(text: string): string {
+  return unwrapMarkdownLinks(dropMarkdownImages(text, ''))
     .replace(/\*\*|__|`/g, '')
     .replace(/\s+/g, ' ')
     .trim();
@@ -225,7 +225,49 @@ const RULE_ORDER = [
   'private-key',
   'secret-assignment',
   'raw-html',
+  'parse-limit',
 ];
+
+// ─── Parser input limits ────────────────────────────────────────────────────
+
+/**
+ * Sätteri (the Markdown parser behind the exporter checks and the site) is quadratic in the number of `_`/`*`
+ * delimiter runs (64k `brn_` ≈ 3.5 s) and memory-quadratic in HTML entities (32k `&lt;` throws
+ * ERR_STRING_TOO_LONG, which would fail every hourly sync). These cheap linear counts run before any parsing.
+ * The legacy corpus peaks at 110 delimiter runs, 1 entity and a 3-character run.
+ */
+export const MAX_ENTITIES = 2000;
+export const MAX_DELIMITER_RUNS = 5000;
+export const MAX_DELIMITER_RUN_LENGTH = 1000;
+const ENTITY = /&(?:#[0-9]{1,8}|#[xX][0-9A-Fa-f]{1,8}|[A-Za-z][A-Za-z0-9]{0,31});/g;
+
+/** The first limit `text` exceeds, as a human-readable reason, or null. Linear. */
+export function parseLimitProblem(text: string): string | null {
+  let entities = 0;
+  for (const _ of text.matchAll(ENTITY)) {
+    if (++entities > MAX_ENTITIES) {
+      return `more than ${MAX_ENTITIES.toLocaleString('en-US')} HTML entities (like &amp;lt;); write the characters directly or use a code block`;
+    }
+  }
+  let runs = 0;
+  for (let i = 0; i < text.length; ) {
+    const c = text[i];
+    if (c !== '_' && c !== '*') {
+      i++;
+      continue;
+    }
+    let j = i + 1;
+    while (j < text.length && text[j] === c) j++;
+    if (j - i > MAX_DELIMITER_RUN_LENGTH) {
+      return `a run of ${j - i} '${c}' characters (limit ${MAX_DELIMITER_RUN_LENGTH.toLocaleString('en-US')})`;
+    }
+    if (++runs > MAX_DELIMITER_RUNS) {
+      return `more than ${MAX_DELIMITER_RUNS.toLocaleString('en-US')} '_'/'*' delimiter runs; put long identifiers in code blocks`;
+    }
+    i = j;
+  }
+  return null;
+}
 
 // ─── Markdown structure (Sätteri mdast: the same parser the site renders with) ──
 
@@ -303,6 +345,8 @@ export function hasDangerousHtml(markdown: string): boolean {
 
 /** Lints title + content. Returns one finding per (entry, rule); the matched text is deliberately dropped. */
 export function lintEntry(entry: BrainEntry): Finding[] {
+  // Never hand the parser input it can't handle in reasonable time and memory (runExport rejects it earlier).
+  if (parseLimitProblem(entry.content) !== null) return [{ id: entry.id, rule: 'parse-limit' }];
   const site = entry.metadata?.site;
   const text = [entry.title, entry.content, ...(site === undefined ? [] : stringValues(site))].join('\n');
   const rules = new Set<string>(scanText(text).map((f) => f.rule));
@@ -884,6 +928,10 @@ export async function runExport(opts: ExportOptions): Promise<ExportResult> {
 
   const exported = [...projectEntries, ...(nowEntry ? [nowEntry] : []), ...postEntries, ...wikiEntries, ...logEntries];
   exported.forEach(checkSize);
+  for (const e of exported) {
+    const problem = parseLimitProblem(e.content);
+    if (problem) throw new ExportDataError(e.id, `body has ${problem}`);
+  }
   const findings = exported.flatMap(lintEntry);
   if (findings.length > 0) throw new ExportLintError(findings);
 

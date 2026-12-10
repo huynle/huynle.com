@@ -1,5 +1,7 @@
 /** Small, framework-free helpers shared by pages. Kept pure so they can be unit tested. */
 
+import { dropMarkdownImages, dropTags, replaceFencedCode, unwrapMarkdownLinks } from './inline-markdown';
+
 /** Drafts are visible in `astro dev` but never in a production build. */
 export function isPublished(entry: { data: { draft: boolean } }, prod: boolean): boolean {
   return !(prod && entry.data.draft);
@@ -56,11 +58,8 @@ export function readingTime(markdown: string): number {
 
 /** Plain-text excerpt of a markdown body for static search indexing (code blocks & markup stripped). */
 export function extractSearchText(markdown: string, maxLen = 600): string {
-  const cleaned = markdown
-    .replace(/```[\s\S]*?```/g, ' ')
-    .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
-    .replace(/<[^>]+>/g, ' ')
+  // Linear scanners with the same results as the old regexes (which were quadratic on unclosed brackets).
+  const cleaned = dropTags(unwrapMarkdownLinks(dropMarkdownImages(replaceFencedCode(markdown, ' '), ' ')), ' ')
     .replace(/[#>*_`~|]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
