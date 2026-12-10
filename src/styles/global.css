@@ -64,6 +64,8 @@
 
   --wrap: 1024px;
   --measure: 70ch;
+  /* Reading column for page heads and sections: ~the 70ch Merriweather measure (737px), font-independent. */
+  --column: 46rem;
   --gutter: 16px;
   --ease: cubic-bezier(0.47, 0, 0.75, 0.72);
 }
@@ -190,6 +192,23 @@ h4 {
 @media (min-width: 1024px) {
   .wrap {
     padding-inline: 30px;
+  }
+}
+
+/* Page content below the header is one centered reading column, so it lines up with the centered logo
+   and nav instead of hugging the left edge of the 1024px header width. Header, footer and articles
+   (with their ToC rail) keep the full --wrap. */
+.hero > .wrap,
+.page-head.wrap,
+.section.wrap {
+  max-width: calc(var(--column) + 2 * var(--gutter));
+}
+
+@media (min-width: 1024px) {
+  .hero > .wrap,
+  .page-head.wrap,
+  .section.wrap {
+    max-width: calc(var(--column) + 60px);
   }
 }
 
