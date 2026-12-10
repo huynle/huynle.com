@@ -84,6 +84,12 @@ Posts, wiki pages and logs are exported only with status `active`, `in_progress`
    9 live cards were pinned to their slugs on 2026-12-10. Keep **one card per Brain project**: logs find their card
    by Brain project (below).
 
+**Dates:** a card's `updated:` is the newest of (a) the last revision that changed its title, body or status and (b) the
+date of its newest published log. `now.md`'s `updated:` is its last title/body/status change. Metadata-only edits (slug
+pins, project moves, notes) never move either. The exporter walks the revision history newest→oldest
+(`/entries/{id}/revisions`, snapshots only as needed; revision 1 counts as a change) for the exported cards and Now
+only, and fails closed on API errors.
+
 **Removal:** remove the `public` tag (or archive the entry). The next sync deletes its card and any images only it
 used.
 
@@ -131,11 +137,21 @@ it belongs to (decision `b28rv1pe`):
 | one `project:<slug>` tag (wins over the Brain project) | the public card with that slug (file name in `src/content/projects/`) | log skipped, warning | **fail** (typo protection) |
 | two or more `project:` tags | **fail** | | |
 
-\*Retired = a `site-project` entry titled `Project: …` (or with a pinned `metadata.site.slug`) that is not exported:
-status archived/cancelled/superseded, or no `public` tag. The exporter reads every `site-project` entry for this
-(only its slug and Brain project; nothing of it is linted or published), so retiring a card never breaks the sync:
-its logs simply drop off the site, and the job prints a `::warning::` per skipped log. A stray note tagged
-`site-project` without a `Project:` title does not count as a card.
+\*Retired = a `site-project` entry titled `Project: …` that is not exported: status archived/cancelled/superseded,
+or no `public` tag. Retiring a card never breaks the sync: its logs drop off the site and the job prints a
+`::warning::` per skipped log. A stray note tagged `site-project` without a `Project:` title is not a card.
+
+- **Tags:** any tag starting with `project:` in any case counts. `Project:x`/`PROJECT:x` (wrong case), an empty
+  `project:` and a slug that isn't lowercase `a-z0-9-` fail the export instead of silently falling back to the Brain
+  project.
+- **No Brain project:** a log or card without one never matches by project; such a log needs a `project:<slug>` tag.
+- **Privacy:** for non-exported `site-project` entries the exporter uses the list summary (id, title, status, tags,
+  project). Only those titled `Project: …` are fetched in full, once, to read `metadata.site.slug`, and reduced to
+  slug + project immediately; their bodies are never linted, dated, kept or published. Other non-public entries
+  are never fetched in full (the Brain API has no field selection, so this is the minimum).
+
+Slugs (card slugs, log title slugs, each post path segment) are at most 100 characters, pinned or derived from a
+title; a longer one fails the export before anything is written.
 
 Title → update title; body → update text (a leading `# Title` is dropped); date = `metadata.site.date` or the
 entry's creation day; `metadata.site.summary` overrides the first-paragraph summary. Each update is
