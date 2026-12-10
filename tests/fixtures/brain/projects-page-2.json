@@ -6,7 +6,7 @@
       "title": "Shipped Widget",
       "type": "walkthrough",
       "status": "completed",
-      "content": "A widget that **shipped** with [docs](https://example.org/docs).\n\n![Wiring diagram](attachment:att00001)\n\nSee also ![photo](https://brain.huynle.com/api/v1/attachments/att00002/content?project_id=hardware).\n",
+      "content": "A widget that **shipped** with [docs](https://example.org/docs).\n\n![Wiring diagram](attachment:att00001)\n\nSee also ![photo](https://brain.example.test/api/v2/attachments/att00002/content).\n",
       "tags": [
         "public",
         "site-project"

@@ -108,6 +108,10 @@ async function standardRoutes(overrides: { projects?: BrainEntry[][]; now?: Brai
       const entry = byId.get(decodeURIComponent(entryMatch[1]));
       if (entry) return { json: toV2Entry(entry) };
     }
+    if (url.pathname === '/api/v2/attachments/att00001' || url.pathname === '/api/v2/attachments/att00002') {
+      const id = url.pathname.split('/').pop();
+      return { json: { id, entry_id: 'i9j0k1l2', media_type: id === 'att00002' ? 'image/jpeg' : 'image/png' } };
+    }
     if (url.pathname === '/api/v2/attachments/att00001/content') {
       return { body: PNG, type: 'image/png' };
     }
@@ -257,7 +261,7 @@ describe('fetchAllEntries', () => {
         return { json: pages[i] };
       }
       const id = url.pathname.split('/').pop()!;
-      return { json: { id, title: id.toUpperCase(), status: 'active', body: `Body ${id}`, updated_at: '2026-10-01T00:00:00Z', tags: [] } };
+      return { json: { id, title: id.toUpperCase(), status: 'active', body: `Body ${id}`, updated_at: '2026-10-01T00:00:00Z', tags: ['public'] } };
     });
     const entries = await fetchAllEntries({ baseUrl: BASE, token: TOKEN, fetch: fn, pageSize: 2 }, ['public']);
     expect(entries.map((e) => e.id)).toEqual(['a', 'b']);
@@ -383,17 +387,20 @@ describe('runExport', () => {
   });
 
   it('ignores leaks in entries that are not exported (archived)', async () => {
-    const dead = { id: 'dead0001', title: 'Project: Dead', status: 'archived', content: 'at 10.0.0.1', modified: '2026-01-01T00:00:00Z', tags: [], project_id: 'x' };
+    const dead = { id: 'dead0001', title: 'Project: Dead', status: 'archived', content: 'at 10.0.0.1', modified: '2026-01-01T00:00:00Z', tags: ['public', 'site-project'], project_id: 'x' };
     const { fn } = await standardRoutes({ projects: [[dead as BrainEntry]], now: [] });
     await expect(runExport({ root, baseUrl: BASE, token: TOKEN, fetch: fn, pageSize: 2 })).resolves.toBeDefined();
   });
 
   it('rejects a referenced attachment that is not an image', async () => {
-    const entry = { id: 'att0bad1', title: 'Project: Doc', status: 'active', content: 'S.\n\n![x](attachment:pdf00001)\n', modified: '2026-10-01T00:00:00Z', tags: [], project_id: 'p' };
+    const entry = { id: 'att0bad1', title: 'Project: Doc', status: 'active', content: 'S.\n\n![x](attachment:pdf00001)\n', modified: '2026-10-01T00:00:00Z', tags: ['public', 'site-project'], project_id: 'p' };
     const routes = await standardRoutes({ projects: [[entry as BrainEntry]], now: [] });
     const fn = (async (input: string | URL, init?: RequestInit) => {
       if (String(input).includes('/attachments/pdf00001/content')) {
         return new Response('pdf', { headers: { 'content-type': 'application/pdf' } });
+      }
+      if (String(input).endsWith('/attachments/pdf00001')) {
+        return Response.json({ id: 'pdf00001', entry_id: 'att0bad1', media_type: 'application/pdf' });
       }
       return routes.fn(input, init);
     }) as typeof fetch;

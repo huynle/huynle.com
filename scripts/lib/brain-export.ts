@@ -15,7 +15,7 @@
  */
 import { mkdir, readdir, readFile, rm, rmdir, writeFile } from 'node:fs/promises';
 import { dirname, join, posix } from 'node:path';
-import { scanText } from './scan.mjs';
+import { scanHtml, scanText } from './scan.mjs';
 
 export type BrainEntry = {
   id: string;
@@ -63,6 +63,8 @@ export const POST_TAGS = ['public', 'site-post'];
 export const WIKI_TAGS = ['public', 'site-wiki'];
 export const LOG_TAGS = ['public', 'site-log'];
 export const POSTS_DIR = 'src/content/posts';
+export const POST_PROJECT = 'writing';
+export const WIKI_PROJECT = 'wiki';
 export const LOGS_DIR = 'src/content/logs';
 /** Hand-written files inside POSTS_DIR the export never writes or deletes (the verify:dist draft fixture). */
 export const KEEP_POSTS = new Set([`${POSTS_DIR}/draft-example.md`]);
@@ -206,7 +208,8 @@ const EXTRA_RULES: { rule: string; pattern: RegExp }[] = [
   },
   {
     rule: 'internal-host',
-    pattern: /(?<![A-Za-z0-9-])(?:[a-z0-9-]+\.)+(?:local|lan|internal|localdomain|home\.arpa|corp)(?![A-Za-z0-9-])/gi,
+    // The lookbehind (incl. `.`) lets a match start only at the beginning of a hostname, which keeps this linear.
+    pattern: /(?<![A-Za-z0-9.-])(?:[a-z0-9-]+\.)+(?:local|lan|internal|localdomain|home\.arpa|corp)(?![A-Za-z0-9-])/gi,
   },
 ];
 
@@ -220,7 +223,33 @@ const RULE_ORDER = [
   'bearer-token',
   'private-key',
   'secret-assignment',
+  'raw-html',
 ];
+
+/** Markdown with fenced and inline code removed: code is escaped when rendered, so it can't inject markup. */
+function stripCode(markdown: string): string {
+  return markdown
+    .replace(/^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?^ {0,3}\1[^\n]*$/gm, ' ')
+    .replace(/(`+)[^`]*?\1/g, ' ');
+}
+
+const DANGEROUS_ELEMENT = /<\/?(?:script|style|iframe|object|embed)\b/i;
+/** `javascript:` (or an entity-obfuscated scheme) where Markdown or HTML takes a URL. */
+const JS_URL = [
+  /(?:\]\(\s*<?|<|(?:href|src|action|formaction|xlink:href|data)\s*=\s*["']?)\s*javascript\s*:/i,
+  /^\s*\[[^\]\n]+\]:\s*<?\s*javascript\s*:/im,
+  /(?:\]\(\s*<?|(?:href|src)\s*=\s*["']?)[^)\s"'<>]*&(?:#|colon;|tab;|newline;)/i,
+];
+
+/**
+ * Raw HTML the strict CSP site must never render: script/style/iframe/object/embed elements, `javascript:` URLs,
+ * and `on*=` / `style=` attributes. Raw `<div>`, `<img>`, `<details>` etc. stay allowed.
+ */
+export function hasDangerousHtml(markdown: string): boolean {
+  const text = stripCode(markdown);
+  if (DANGEROUS_ELEMENT.test(text) || JS_URL.some((r) => r.test(text))) return true;
+  return scanHtml(text).some((f) => f.rule === 'event-handler' || f.rule === 'style-attr');
+}
 
 /** Lints title + content. Returns one finding per (entry, rule); the matched text is deliberately dropped. */
 export function lintEntry(entry: BrainEntry): Finding[] {
@@ -230,6 +259,7 @@ export function lintEntry(entry: BrainEntry): Finding[] {
   for (const { rule, pattern } of EXTRA_RULES) {
     if (new RegExp(pattern.source, pattern.flags).test(text)) rules.add(rule);
   }
+  if (hasDangerousHtml(entry.content)) rules.add('raw-html');
   return [...rules]
     .sort((a, b) => RULE_ORDER.indexOf(a) - RULE_ORDER.indexOf(b))
     .map((rule) => ({ id: entry.id, rule }));
@@ -316,8 +346,15 @@ export async function fetchAllEntries(opts: FetchOptions, tags: string[]): Promi
     if (!cursor) {
       const full: BrainEntry[] = [];
       for (const s of summaries) {
-        const entry = (await (await brainGet(opts, `/entries/${encodeURIComponent(s.id)}`)).json()) as BrainV2Entry;
-        full.push(toBrainEntry(entry));
+        const entry = toBrainEntry(
+          (await (await brainGet(opts, `/entries/${encodeURIComponent(s.id)}`)).json()) as BrainV2Entry,
+        );
+        // Re-check what the server returned: an entry missing a queried tag (e.g. `public`) fails the export.
+        const missing = tags.filter((t) => !entry.tags.includes(t));
+        if (missing.length > 0) {
+          throw new ExportDataError(entry.id || s.id, `returned for tags ${tags.join(',')} but lacks tag ${missing.join(',')}`);
+        }
+        full.push(entry);
       }
       return full;
     }
@@ -327,9 +364,14 @@ export async function fetchAllEntries(opts: FetchOptions, tags: string[]): Promi
 
 // ─── Attachments ────────────────────────────────────────────────────────────
 
-/** `![alt](attachment:<id>)` or a Brain attachment content URL, with an optional `"title"`. */
+/**
+ * `![alt](attachment:<id>)` or a Brain attachment content URL (`<origin>/api/v<n>/attachments/<id>/content`), with an
+ * optional `"title"`. Groups: 1 alt, 2 id (attachment:), 3 origin, 4 API version, 5 id (URL), 6 query, 7 title.
+ */
 const IMAGE_REF =
-  /!\[([^\]]*)\]\((?:attachment:([A-Za-z0-9_-]+)|https?:\/\/[^)\s]*\/api\/v[12]\/attachments\/([A-Za-z0-9_-]+)\/content([^)\s]*))(\s+"[^"\n]*")?\)/g;
+  /!\[([^\]]*)\]\((?:attachment:([A-Za-z0-9_-]+)|(https?:\/\/[^)\s/]+)\/api\/v(\d+)\/attachments\/([A-Za-z0-9_-]+)\/content([^)\s]*))(\s+"[^"\n]*")?\)/g;
+/** Any Brain attachment reference, image or not: each one must be a valid IMAGE_REF. */
+const ANY_ATTACHMENT_REF = /\]\(\s*<?attachment:|\/api\/v\d+\/attachments\//g;
 
 const IMAGE_EXT: Record<string, string> = {
   'image/png': '.png',
@@ -337,32 +379,71 @@ const IMAGE_EXT: Record<string, string> = {
   'image/gif': '.gif',
   'image/webp': '.webp',
   'image/avif': '.avif',
-  'image/svg+xml': '.svg',
+  // No SVG: it can carry script, and Astro serves it unoptimized.
 };
 
-type AttachmentRef = { id: string };
+type AttachmentRef = { id: string; entryIds: Set<string> };
 
-function attachmentRefs(body: string, _entry: BrainEntry): AttachmentRef[] {
-  const refs: AttachmentRef[] = [];
+/**
+ * Image refs in an entry body. Content URLs must be `/api/v2/` on BRAIN_URL's origin; any other attachment
+ * reference (another host, another API version, a non-image link) fails the export.
+ */
+function attachmentRefs(body: string, entry: BrainEntry, baseUrl: string): string[] {
+  const origin = new URL(baseUrl).origin.toLowerCase();
+  const ids: string[] = [];
   for (const m of body.matchAll(IMAGE_REF)) {
-    const id = m[2] ?? m[3];
-    refs.push({ id });
+    if (m[3] !== undefined && (m[3].toLowerCase() !== origin || m[4] !== '2')) {
+      throw new ExportDataError(entry.id, `attachment URL is not ${origin}/api/v2/`);
+    }
+    ids.push((m[2] ?? m[5]) as string);
   }
-  return refs;
+  const anyRefs = body.match(ANY_ATTACHMENT_REF)?.length ?? 0;
+  if (anyRefs !== ids.length) throw new ExportDataError(entry.id, 'attachment reference that is not an image');
+  return ids;
 }
 
+type AttachmentMeta = { id?: string; entry_id?: string | null; media_type?: string };
+
+/** Checks ownership (every referencing entry must own it) and type before downloading anything. */
 async function downloadImage(opts: FetchOptions, ref: AttachmentRef): Promise<{ file: string; bytes: Uint8Array }> {
-  const res = await brainGet(opts, `/attachments/${encodeURIComponent(ref.id)}/content`, 'image/*, */*');
+  const path = `/attachments/${encodeURIComponent(ref.id)}`;
+  const meta = (await (await brainGet(opts, path)).json()) as AttachmentMeta;
+  for (const entryId of ref.entryIds) {
+    if (!meta.entry_id || meta.entry_id !== entryId) {
+      throw new ExportDataError(entryId, `attachment ${ref.id} belongs to ${meta.entry_id ? 'another entry' : 'no entry'}`);
+    }
+  }
+  const declared = (meta.media_type ?? '').split(';')[0].trim().toLowerCase();
+  if (!IMAGE_EXT[declared]) {
+    throw new Error(`Brain export: attachment ${ref.id} is not an allowed image (${declared || 'unknown type'})`);
+  }
+  const res = await brainGet(opts, `${path}/content`, 'image/*');
   const type = (res.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase();
   const ext = IMAGE_EXT[type];
-  if (!ext) throw new Error(`Brain export: attachment ${ref.id} is not an image (${type || 'unknown type'})`);
+  if (!ext || type !== declared) {
+    throw new Error(`Brain export: attachment ${ref.id} is not an allowed image (${type || 'unknown type'})`);
+  }
   return { file: `${ref.id}${ext}`, bytes: new Uint8Array(await res.arrayBuffer()) };
 }
 
 function rewriteImages(body: string, files: Map<string, string>, prefix: string): string {
-  return body.replace(IMAGE_REF, (_all, alt: string, a?: string, b?: string, _q?: string, title?: string) => {
-    return `![${alt}](${prefix}${files.get((a ?? b) as string)}${title ?? ''})`;
+  return body.replace(IMAGE_REF, (...m: (string | undefined)[]) => {
+    const id = (m[2] ?? m[5]) as string;
+    return `![${m[1]}](${prefix}${files.get(id)}${m[7] ?? ''})`;
   });
+}
+
+/** Body + metadata above this size fail the export (keeps lint and render cost bounded). */
+export const MAX_ENTRY_BYTES = 256 * 1024;
+
+function checkSize(entry: BrainEntry): void {
+  const bytes =
+    Buffer.byteLength(entry.title, 'utf8') +
+    Buffer.byteLength(entry.content, 'utf8') +
+    Buffer.byteLength(JSON.stringify(entry.metadata ?? {}), 'utf8');
+  if (bytes > MAX_ENTRY_BYTES) {
+    throw new ExportDataError(entry.id, `body + metadata size is ${bytes} bytes, over the ${MAX_ENTRY_BYTES / 1024} KiB limit`);
+  }
 }
 
 /** Relative path from a generated markdown file to ASSETS_DIR, with a trailing slash. */
@@ -530,7 +611,13 @@ function assignPostFiles(plans: PostPlan[]): PostPlan[] {
     owner.set(p.file, p.entry.id);
   }
   for (const p of plans.filter((x) => !x.explicit)) {
-    if (owner.has(p.file)) p.file = `${p.file.slice(0, -3)}-${slugify(p.entry.id)}.md`;
+    if (owner.has(p.file)) {
+      p.file = `${p.file.slice(0, -3)}-${slugify(p.entry.id)}.md`;
+      const prev = owner.get(p.file);
+      if (prev) {
+        throw new ExportDataError(p.entry.id, `suffixed path ${p.file.slice(POSTS_DIR.length + 1, -3)} is also used by entry ${prev}`);
+      }
+    }
     owner.set(p.file, p.entry.id);
   }
   return plans;
@@ -652,13 +739,17 @@ export async function runExport(opts: ExportOptions): Promise<ExportResult> {
   );
   const logEntries = published(await fetchAllEntries(opts, LOG_TAGS));
 
-  const findings = [
-    ...projectEntries,
-    ...(nowEntry ? [nowEntry] : []),
-    ...postEntries,
-    ...wikiEntries,
-    ...logEntries,
-  ].flatMap(lintEntry);
+  // Posts come only from Brain project `writing`, wiki pages only from `wiki`; logs from any project.
+  for (const e of postEntries) if (e.project_id !== POST_PROJECT) {
+    throw new ExportDataError(e.id, `site-post entries must be in Brain project ${POST_PROJECT} (found ${e.project_id ?? 'none'})`);
+  }
+  for (const e of wikiEntries) if (e.project_id !== WIKI_PROJECT) {
+    throw new ExportDataError(e.id, `site-wiki entries must be in Brain project ${WIKI_PROJECT} (found ${e.project_id ?? 'none'})`);
+  }
+
+  const exported = [...projectEntries, ...(nowEntry ? [nowEntry] : []), ...postEntries, ...wikiEntries, ...logEntries];
+  exported.forEach(checkSize);
+  const findings = exported.flatMap(lintEntry);
   if (findings.length > 0) throw new ExportLintError(findings);
 
   // Slugs: in id order, first claim wins; later collisions get a stable `-<id>` suffix.
@@ -677,9 +768,16 @@ export async function runExport(opts: ExportOptions): Promise<ExportResult> {
   const logs = planLogs(logEntries, new Set(cards.map((c) => c.slug)));
 
   const refs = new Map<string, AttachmentRef>();
-  for (const c of cards) for (const r of attachmentRefs(c.parsed.body, c.entry)) refs.set(r.id, r);
-  if (nowEntry) for (const r of attachmentRefs(nowText, nowEntry)) refs.set(r.id, r);
-  for (const p of [...posts, ...logs]) for (const r of attachmentRefs(p.body, p.entry)) refs.set(r.id, r);
+  const collect = (body: string, entry: BrainEntry) => {
+    for (const id of attachmentRefs(body, entry, opts.baseUrl)) {
+      const ref = refs.get(id) ?? { id, entryIds: new Set<string>() };
+      ref.entryIds.add(entry.id);
+      refs.set(id, ref);
+    }
+  };
+  for (const c of cards) collect(c.parsed.body, c.entry);
+  if (nowEntry) collect(nowText, nowEntry);
+  for (const p of [...posts, ...logs]) collect(p.body, p.entry);
   const images = new Map<string, { file: string; bytes: Uint8Array }>();
   for (const id of [...refs.keys()].sort()) images.set(id, await downloadImage(opts, refs.get(id)!));
   const imageFiles = new Map([...images].map(([id, img]) => [id, img.file]));

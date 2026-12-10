@@ -7,14 +7,17 @@ import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { ExportLintError, runExport } from '../scripts/lib/brain-export.ts';
+import { ExportLintError, lintEntry, runExport, type BrainEntry } from '../scripts/lib/brain-export.ts';
 
 const BASE = 'https://brain.example.test';
 const TOKEN = 'test-token-not-a-secret';
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 9, 9, 9]);
+const SVG = new Uint8Array(new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"/>'));
 
 type Entry = {
   id: string;
+  /** Brain project; defaults by kind: site-post → writing, site-wiki → wiki, else `p`. */
+  project?: string;
   title: string;
   status?: string;
   body: string;
@@ -24,12 +27,23 @@ type Entry = {
   metadata?: Record<string, unknown>;
 };
 
-/** A tiny Brain v2 stand-in: tag filtering (all tags), one page, per-entry get, one PNG attachment. */
-function fakeBrain(entries: Entry[]) {
+type Attachment = { id: string; entry_id: string | null; media_type: string; bytes: Uint8Array<ArrayBuffer> };
+
+/** Attachment att00001 (PNG) belongs to whichever entry the test says; defaults to the first entry referencing it. */
+const defaultProject = (e: Entry) =>
+  e.project ?? (e.tags.includes('site-post') ? 'writing' : e.tags.includes('site-wiki') ? 'wiki' : 'p');
+
+/**
+ * A tiny Brain v2 stand-in: tag filtering (all tags), one page, per-entry get, attachment metadata + content.
+ * `listOverride` lets a test return entries for a tag query regardless of their tags (a misbehaving server).
+ */
+function fakeBrain(entries: Entry[], opts: { attachments?: Attachment[]; listOverride?: (tags: string) => Entry[] | undefined } = {}) {
   const calls: string[] = [];
+  const owner = entries.find((e) => e.body.includes('att00001'))?.id ?? null;
+  const attachments = opts.attachments ?? [{ id: 'att00001', entry_id: owner, media_type: 'image/png', bytes: PNG }];
   const v2 = (e: Entry) => ({
     id: e.id,
-    project: 'p',
+    project: defaultProject(e),
     type: 'walkthrough',
     title: e.title,
     status: e.status ?? 'active',
@@ -41,8 +55,9 @@ function fakeBrain(entries: Entry[]) {
     const url = new URL(String(input));
     calls.push(url.pathname);
     if (url.pathname === '/api/v2/entries') {
-      const want = (url.searchParams.get('tags') ?? '').split(',').filter(Boolean);
-      const items = entries.filter((e) => want.every((t) => e.tags.includes(t))).map(v2);
+      const tags = url.searchParams.get('tags') ?? '';
+      const want = tags.split(',').filter(Boolean);
+      const items = (opts.listOverride?.(tags) ?? entries.filter((e) => want.every((t) => e.tags.includes(t)))).map(v2);
       return Response.json({ items, next_cursor: null });
     }
     const m = url.pathname.match(/^\/api\/v2\/entries\/([^/]+)$/);
@@ -50,9 +65,10 @@ function fakeBrain(entries: Entry[]) {
       const e = entries.find((x) => x.id === decodeURIComponent(m[1]));
       if (e) return Response.json({ ...v2(e), body: e.body, metadata: e.metadata ?? {} });
     }
-    if (url.pathname === '/api/v2/attachments/att00001/content') {
-      return new Response(PNG, { headers: { 'content-type': 'image/png' } });
-    }
+    const am = url.pathname.match(/^\/api\/v2\/attachments\/([^/]+)(\/content)?$/);
+    const att = am && attachments.find((a) => a.id === decodeURIComponent(am[1]));
+    if (att && am[2]) return new Response(att.bytes, { headers: { 'content-type': att.media_type } });
+    if (att) return Response.json({ id: att.id, entry_id: att.entry_id, media_type: att.media_type, project: 'p' });
     return new Response('not found', { status: 404 });
   }) as typeof fetch;
   return { fn, calls };
@@ -67,7 +83,10 @@ const CARD: Entry = {
 
 let root: string;
 const read = (rel: string) => readFile(join(root, rel), 'utf8');
-const run = (entries: Entry[]) => runExport({ root, baseUrl: BASE, token: TOKEN, fetch: fakeBrain(entries).fn });
+const run = (entries: Entry[], opts?: Parameters<typeof fakeBrain>[1]) =>
+  runExport({ root, baseUrl: BASE, token: TOKEN, fetch: fakeBrain(entries, opts).fn });
+const untouched = () => existsSync(join(root, 'src/content/posts/old/deep/gone.md'));
+const post = (over: Partial<Entry> = {}): Entry => ({ id: 'post9999', title: 'Probe', tags: ['public', 'site-post'], body: 'Text.\n', ...over });
 
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'brain-content-'));
@@ -254,11 +273,137 @@ describe('project logs (public,site-log + project:<slug>)', () => {
   it('gives colliding log slugs a stable id suffix and deletes stale logs', async () => {
     await mkdir(join(root, 'src/content/logs'), { recursive: true });
     await writeFile(join(root, 'src/content/logs/2020-01-01-old.md'), 'x');
-    const result = await run([CARD, log(), log({ id: 'log00002' })]);
+    const result = await run([CARD, log(), log({ id: 'log00002', body: 'Same title, no image.\n' })]);
     expect((await readdir(join(root, 'src/content/logs'))).sort()).toEqual([
       '2026-12-01-first-light-log00002.md',
       '2026-12-01-first-light.md',
     ]);
     expect(result.deleted).toContain('src/content/logs/2020-01-01-old.md');
+  });
+});
+
+describe('hardening: raw HTML in bodies (fail closed)', () => {
+  it.each([
+    ['<script>alert(1)</script>'],
+    ['<SCRIPT src="https://evil.example/x.js"></SCRIPT>'],
+    ['<style>body{display:none}</style>'],
+    ['<iframe src="https://evil.example"></iframe>'],
+    ['<object data="x.swf"></object>'],
+    ['<embed src="x.swf">'],
+    ['[click](javascript:alert(1))'],
+    ['<a href="JavaScript:alert(1)">x</a>'],
+    ['<img src="x.png" onerror="alert(1)">'],
+    ['<div\n  onmouseover=go()>hi</div>'],
+  ])('rejects %s', async (html) => {
+    const err = await run([post({ body: `Intro.\n\n${html}\n` })]).catch((e) => e);
+    expect(err).toBeInstanceOf(ExportLintError);
+    expect(err.findings).toEqual([{ id: 'post9999', rule: 'raw-html' }]);
+    expect(untouched()).toBe(true);
+  });
+
+  it('allows harmless raw HTML and code samples that mention scripts', () => {
+    const body = [
+      '<div align="center"><img src="https://example.org/a.png" alt="a"></div>',
+      '<details><summary>More</summary>Hidden.</details>',
+      'Use `<script>` tags and `onclick=` handlers sparingly; the javascript: scheme is bad.',
+      '```html',
+      '<script>console.log(1)</script><style>a{}</style><p onclick="x()">',
+      '```',
+      'The style of this toolhead, a online= flag, data-on="x".',
+    ].join('\n');
+    const e = { id: 'ok000001', title: 'Ok', status: 'active', content: body, modified: '', tags: [] } as BrainEntry;
+    expect(lintEntry(e)).toEqual([]);
+  });
+});
+
+describe('hardening: path collisions after the -<id> suffix', () => {
+  it('fails when an auto-suffixed path equals another explicit path', async () => {
+    const entries = [
+      post({ id: 'aa000001', title: 'Foo', metadata: { site: { path: 'foo' } } }),
+      post({ id: 'zz', title: 'Foo' }),
+      post({ id: 'bb000002', title: 'Bar', metadata: { site: { path: 'foo-zz' } } }),
+    ];
+    await expect(run(entries)).rejects.toThrow(/foo-zz/);
+    expect(untouched()).toBe(true);
+  });
+});
+
+describe('hardening: attachments', () => {
+  it('downloads only attachments that belong to the referencing entry', async () => {
+    const thief = post({ id: 'thief001', body: 'x\n\n![s](attachment:att00001)\n' });
+    const err = await run([thief], {
+      attachments: [{ id: 'att00001', entry_id: 'someone-else', media_type: 'image/png', bytes: PNG }],
+    }).catch((e) => e);
+    expect(String(err)).toMatch(/thief001.*att00001|att00001.*thief001/);
+    expect(untouched()).toBe(true);
+  });
+
+  it('rejects an unattached attachment', async () => {
+    const e = post({ id: 'loose001', body: '![s](attachment:att00001)\n' });
+    await expect(run([e], { attachments: [{ id: 'att00001', entry_id: null, media_type: 'image/png', bytes: PNG }] })).rejects.toThrow(/loose001/);
+  });
+
+  it('rejects SVG attachments', async () => {
+    const e = post({ id: 'svg00001', body: '![s](attachment:att00001)\n' });
+    await expect(
+      run([e], { attachments: [{ id: 'att00001', entry_id: 'svg00001', media_type: 'image/svg+xml', bytes: SVG }] }),
+    ).rejects.toThrow(/svg|image/i);
+    expect(existsSync(join(root, 'src/assets/brain'))).toBe(false);
+  });
+
+  it('accepts a content URL on the BRAIN_URL host', async () => {
+    const e = post({ id: 'url00001', body: `![s](${BASE}/api/v2/attachments/att00001/content)\n` });
+    await run([e], { attachments: [{ id: 'att00001', entry_id: 'url00001', media_type: 'image/png', bytes: PNG }] });
+    expect(await read('src/content/posts/probe.md')).toContain('![s](../../assets/brain/att00001.png)');
+  });
+
+  it.each([
+    ['https://brain.evil.example/api/v2/attachments/att00001/content'],
+    ['https://brain.example.test.evil.example/api/v2/attachments/att00001/content'],
+    [`${BASE}/api/v1/attachments/att00001/content`],
+  ])('rejects attachment URL %s that is not BRAIN_URL /api/v2', async (u) => {
+    const e = post({ id: 'url00002', body: `![s](${u})\n` });
+    await expect(run([e], { attachments: [{ id: 'att00001', entry_id: 'url00002', media_type: 'image/png', bytes: PNG }] })).rejects.toThrow(/url00002/);
+    expect(untouched()).toBe(true);
+  });
+});
+
+describe('hardening: size and regex cost', () => {
+  it('rejects an entry whose body + metadata exceed 256 KiB', async () => {
+    const big = post({ id: 'big00001', body: 'word '.repeat(53_000) });
+    await expect(run([big])).rejects.toThrow(/big00001.*(size|KiB)/);
+    const bigMeta = post({ id: 'big00002', metadata: { site: { summary: 'x'.repeat(270_000) } } });
+    await expect(run([bigMeta])).rejects.toThrow(/big00002/);
+    expect(untouched()).toBe(true);
+  });
+
+  it('lints a 100 KB a.a.a… body in under a second', () => {
+    for (const content of ['a.'.repeat(50_000), 'a-'.repeat(50_000) + '.lan', 'a'.repeat(100_000)]) {
+      const t0 = performance.now();
+      lintEntry({ id: 'slow0001', title: 't', status: 'active', content, modified: '', tags: [] });
+      expect(performance.now() - t0).toBeLessThan(1000);
+    }
+  });
+});
+
+describe('hardening: re-check what the server returned', () => {
+  it('fails when a returned entry lacks the queried tags', async () => {
+    const sneaky = post({ id: 'sneak001', tags: ['site-post'] }); // no `public`
+    const err = await run([sneaky], { listOverride: (t) => (t === 'public,site-post' ? [sneaky] : undefined) }).catch((e) => e);
+    expect(String(err)).toMatch(/sneak001.*public/);
+    expect(untouched()).toBe(true);
+  });
+
+  it('only exports site-post entries from project writing and site-wiki entries from project wiki', async () => {
+    await expect(run([post({ id: 'wrong001', project: 'hindsight' })])).rejects.toThrow(/wrong001.*writing/);
+    const wiki = { id: 'wrong002', title: 'W', tags: ['public', 'site-wiki'], body: 'x\n', project: 'writing' };
+    await expect(run([wiki])).rejects.toThrow(/wrong002.*wiki/);
+    expect(untouched()).toBe(true);
+  });
+
+  it('accepts site-log entries from any project', async () => {
+    const card = { id: 'card0001', title: 'Project: Bench Scope', body: 'S.\n', tags: ['public', 'site-project'], project: 'electronics' };
+    const log = { id: 'log00009', title: 'Up', tags: ['public', 'site-log', 'project:bench-scope'], body: 'Hi.\n', project: 'electronics' };
+    await expect(run([card, log])).resolves.toMatchObject({ logs: 1 });
   });
 });
