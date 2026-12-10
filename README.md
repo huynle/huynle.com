@@ -137,7 +137,31 @@ history, commit 765eef5; the pure planner stays in `scripts/lib/legacy-import.ts
 **Safety lint (fail closed):** before writing anything the export rejects entries (title, body and `metadata.site`) containing private IPv4
 (10/8, 172.16/12, 192.168/16, 100.64/10), `*.ts.net`, `.local`/`.lan`/`.internal`/`.corp` hostnames, email addresses,
 or token/key-like strings. The job then fails with the entry id and rule name (never the matched value) and no PR is
-opened. Fix the entry in Brain and re-run.
+opened. Fix the entry in Brain and re-run. Token rules cover GitHub/OpenAI/Slack/AWS (AKIA/ASIA)/Google (AIza) keys,
+Brain `brn_`/`brr_` tokens, JWTs, `Bearer <credential>` and `password|secret|token|api_key…` **assignments** (`=`/`:`),
+so prose such as "the key commit was <sha>" is not flagged.
+
+**HTML is an allowlist, enforced three times:**
+
+1. **Render (authoritative):** every Markdown document (posts, wiki, logs, project cards, Now) is rendered by
+   Sätteri with `features.rawHtml` (raw HTML parsed into real elements) and then sanitized by `hast-util-sanitize`
+   (the rehype-sanitize engine) with GitHub's default schema plus only what the site needs (Shiki `astro-code`/`sk-*`
+   classes, `img` sizing, `u`, `figure`). Everything else is dropped: meta/base/form/link/style/script/iframe/
+   object/embed/svg/math, every `on*`/`style` attribute, URL schemes other than http/https/mailto (after entity
+   decoding). See `src/lib/markdown-pipeline.mjs`. (Astro 7's Sätteri processor does not run
+   `markdown.rehypePlugins`, so the sanitizer is a Sätteri hast plugin on `markdown.processor`.)
+2. **Export (early signal):** the exporter parses each body with the same Markdown parser and fails on raw `html`
+   nodes holding a denied element, `on*`/`style` attributes or unsafe URLs, and on link/definition/image URLs that are
+   not relative, http(s) or mailto (images may use `attachment:`). Code spans/blocks are code and never flagged.
+3. **verify:dist:** every built page is parsed (real HTML parser) and checked against an allowlist: no base/form/
+   iframe/object/embed, no `<style>`, no `<meta http-equiv>`, meta/link only in `<head>`, scripts only same-origin
+   `src` without a body, no svg/math/script inside `.prose`, no `on*`/`style` attributes, no javascript:/vbscript:/
+   data: URLs (except raster `data:image/*` in `img src`) and no leftover `attachment:` URLs.
+
+Images: `![alt](attachment:<id>)` and reference-style `![alt][r]` + `[r]: attachment:<id>` are both resolved from the
+parsed Markdown; an attachment behind a link, a link reference or raw HTML fails the export, and no `attachment:`
+URL may survive rewriting. Card, post and log names that need a `-<id>` suffix must not collide with any other
+name, whatever the id order. Only Brain project `wiki` (site-wiki) entries may use section `wiki` or a `wiki/` path.
 
 **Running the sync:** `brain-sync.yml` runs hourly (at :17) and on demand:
 
