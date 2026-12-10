@@ -27,7 +27,6 @@
     "@fontsource/ubuntu-mono": "^5.3.1",
     "astro": "^7.4.1",
     "hast-util-sanitize": "^5.0.2",
-    "rehype-sanitize": "^6.0.0",
     "satteri": "^0.10.5"
   },
   "devDependencies": {
