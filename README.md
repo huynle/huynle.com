@@ -77,8 +77,12 @@ Posts, wiki pages and logs are exported only with status `active`, `in_progress`
      are saved to `src/assets/brain/<id>.<ext>`.
 4. **Status:** `active`/`in_progress` → active, `completed`/`validated` → shipped, `blocked`/`draft`/`pending` →
    paused. `archived`/`cancelled`/`superseded` entries are not exported.
-5. **Title and file name:** a leading `Project:` is stripped; the file is `<slug-of-title>.md` (a colliding slug gets
-   a `-<id>` suffix). Renaming the entry renames the file.
+5. **Slug, file name and URL:** `metadata.site.slug` pins it (`{"site": {"slug": "brain"}}`): lowercase `a-z0-9`
+   words joined by single hyphens, not `index`; two cards pinning the same slug fail the export. Without a pin the
+   slug comes from the title (a leading `Project:` is stripped), so renaming the entry renames the file and URL. A
+   title slug that collides with a pinned or earlier one gets a `-<id>` suffix (which itself must not collide). The
+   9 live cards were pinned to their slugs on 2026-12-10. Keep **one card per Brain project**: logs find their card
+   by Brain project (below).
 
 **Removal:** remove the `public` tag (or archive the entry). The next sync deletes its card and any images only it
 used.
@@ -118,9 +122,21 @@ pages. The entry **title** is the post title and the **body** is the post, verba
 
 ### Project logs (`site-log`)
 
-One short entry per update, saved in that project's own Brain project, tagged `public`, `site-log` and exactly one
-`project:<slug>`, where `<slug>` is the project card's file name in `src/content/projects/` (e.g. `project:brain`,
-`project:hindsight`). The export **fails closed** if the slug has no public card or the tag is missing/duplicated.
+One short entry per update, saved in that project's own Brain project and tagged `public` + `site-log`. Which card
+it belongs to (decision `b28rv1pe`):
+
+| Log | Resolves to | If that card is retired* | If there is no card |
+|---|---|---|---|
+| no `project:` tag | the single public card in the log's **Brain project** (2+ public cards there → **fail**) | log skipped, warning | **fail** (names log id and Brain project) |
+| one `project:<slug>` tag (wins over the Brain project) | the public card with that slug (file name in `src/content/projects/`) | log skipped, warning | **fail** (typo protection) |
+| two or more `project:` tags | **fail** | | |
+
+\*Retired = a `site-project` entry titled `Project: …` (or with a pinned `metadata.site.slug`) that is not exported:
+status archived/cancelled/superseded, or no `public` tag. The exporter reads every `site-project` entry for this
+(only its slug and Brain project; nothing of it is linted or published), so retiring a card never breaks the sync:
+its logs simply drop off the site, and the job prints a `::warning::` per skipped log. A stray note tagged
+`site-project` without a `Project:` title does not count as a card.
+
 Title → update title; body → update text (a leading `# Title` is dropped); date = `metadata.site.date` or the
 entry's creation day; `metadata.site.summary` overrides the first-paragraph summary. Each update is
 `/log/<date>-<slug-of-title>/` (a same-day duplicate gets `-<id>`), appears on `/log/`, on its project page under
