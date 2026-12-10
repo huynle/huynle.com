@@ -40,6 +40,13 @@ function fakeBrain(entries: Entry[]) {
       const want = (url.searchParams.get('tags') ?? '').split(',').filter(Boolean);
       return Response.json({ items: entries.filter((e) => want.every((t) => e.tags.includes(t))).map(v2), next_cursor: null });
     }
+    // One revision per entry (revision 1 at updated_at): the content date equals the entry date.
+    const rm = url.pathname.match(/^\/api\/v2\/entries\/([^/]+)\/revisions(?:\/(\d+))?$/);
+    const re = rm && entries.find((x) => x.id === decodeURIComponent(rm[1]));
+    if (re && rm) {
+      if (!rm[2]) return Response.json({ items: [{ revision: 1, created_at: v2(re).updated_at, created_by: 'u', note: null, title: re.title }], next_cursor: null });
+      return Response.json({ entry_id: re.id, revision: 1, created_at: v2(re).updated_at, created_by: 'u', note: null, snapshot: { ...v2(re), body: re.body ?? 'Text.\n', metadata: re.metadata ?? {} } });
+    }
     const m = url.pathname.match(/^\/api\/v2\/entries\/([^/]+)$/);
     const e = m && entries.find((x) => x.id === decodeURIComponent(m[1]));
     if (e) return Response.json({ ...v2(e), body: e.body ?? 'Text.\n', metadata: e.metadata ?? {} });

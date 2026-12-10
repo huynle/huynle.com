@@ -401,6 +401,57 @@ async function brainGet(opts: FetchOptions, path: string, accept = 'application/
   return res;
 }
 
+// ─── Content dates (revision history) ───────────────────────────────────────
+
+type RevisionSummary = { revision: number; created_at: string };
+type RevisionSnapshot = { title?: string; body?: string; content?: string; status?: string };
+
+/** At most this many revisions are inspected per entry; a longer metadata-only streak fails closed. */
+export const MAX_REVISIONS_WALKED = 200;
+
+/**
+ * The day an entry's CONTENT last changed: the newest revision whose (title, body, status) differs from the
+ * revision before it; revision 1 (or the oldest listed) counts as a change. Metadata-only revisions (slug pins,
+ * notes) and project moves don't count. Walks newest→oldest, paging the list and fetching snapshots only as needed,
+ * so an entry whose latest revision changed content costs 1 list + 2 snapshot requests. API errors fail closed.
+ */
+export async function contentDay(opts: FetchOptions, entryId: string): Promise<string> {
+  const base = `/entries/${encodeURIComponent(entryId)}/revisions`;
+  const revs: RevisionSummary[] = [];
+  let cursor: string | null | undefined;
+  let done = false;
+  const ensure = async (i: number) => {
+    while (revs.length <= i && !done) {
+      const qs = new URLSearchParams({ limit: '200' });
+      if (cursor) qs.set('cursor', cursor);
+      const page = (await (await brainGet(opts, `${base}?${qs}`)).json()) as { items?: RevisionSummary[]; next_cursor?: string | null };
+      revs.push(...(page.items ?? []));
+      cursor = page.next_cursor;
+      done = !cursor;
+    }
+    return i < revs.length;
+  };
+  const snapshots = new Map<number, string>();
+  const key = async (rev: number) => {
+    if (!snapshots.has(rev)) {
+      const r = (await (await brainGet(opts, `${base}/${rev}`)).json()) as { snapshot?: RevisionSnapshot };
+      const snap = r.snapshot ?? {};
+      snapshots.set(rev, JSON.stringify([snap.title ?? '', snap.body ?? snap.content ?? '', snap.status ?? '']));
+    }
+    return snapshots.get(rev)!;
+  };
+  if (!(await ensure(0))) throw new Error(`Brain export: entry ${entryId} has no revisions`);
+  for (let i = 0; ; i++) {
+    if (i >= MAX_REVISIONS_WALKED) {
+      throw new Error(`Brain export: entry ${entryId}: no content change in its newest ${MAX_REVISIONS_WALKED} revisions`);
+    }
+    const rev = revs[i];
+    if (rev.revision <= 1 || !(await ensure(i + 1)) || (await key(rev.revision)) !== (await key(revs[i + 1].revision))) {
+      return isoDay(rev.created_at, entryId);
+    }
+  }
+}
+
 function toBrainEntry(raw: BrainV2Entry): BrainEntry {
   return {
     id: raw.id,
@@ -621,7 +672,7 @@ function isoDay(modified: string, id: string): string {
 const withBody = (frontmatter: string[], body: string) =>
   `---\n${frontmatter.join('\n')}\n---\n` + (body ? `\n${body}\n` : '');
 
-function renderProject(entry: BrainEntry, status: SiteStatus, parsed: ReturnType<typeof parseBody>, body: string) {
+function renderProject(entry: BrainEntry, status: SiteStatus, parsed: ReturnType<typeof parseBody>, body: string, updated: string) {
   const links = parsed.links.length
     ? ['links:', ...parsed.links.flatMap((l) => [`  - label: ${q(l.label)}`, `    url: ${q(l.url)}`])]
     : ['links: []'];
@@ -631,7 +682,7 @@ function renderProject(entry: BrainEntry, status: SiteStatus, parsed: ReturnType
       `status: ${status}`,
       `summary: ${q(parsed.summary)}`,
       ...links,
-      `updated: ${isoDay(entry.modified, entry.id)}`,
+      `updated: ${updated}`,
       `brainId: ${q(entry.id)}`,
     ],
     body,
@@ -815,7 +866,7 @@ function assignPostFiles(plans: PostPlan[]): PostPlan[] {
   return plans;
 }
 
-type LogPlan = { entry: BrainEntry; file: string; front: string[]; body: string };
+type LogPlan = { entry: BrainEntry; file: string; front: string[]; body: string; card: string; date: string };
 
 const PROJECT_TAG = /^project:(.+)$/;
 
@@ -875,7 +926,7 @@ function planLogs(entries: BrainEntry[], cards: CardRef[], retired: CardRef[]): 
       `summary: ${q(meta.summary ?? parseBody(body).summary)}`,
       `brainId: ${q(entry.id)}`,
     ];
-    return [{ entry, name, file: '', front, body }];
+    return [{ entry, name, file: '', front, body, card: project, date }];
   });
   const names = assignNames(plans, (p) => p.name, () => false, 'log name');
   return {
@@ -1019,6 +1070,18 @@ export async function runExport(opts: ExportOptions): Promise<ExportResult> {
     retiredCards.map((e) => ({ slug: looseCardSlug(e), project: e.project_id })),
   );
 
+  // Dates (quirk tvch546a): a card's `updated:` is the newest of its last content change (title/body/status, from the
+  // revision history) and its newest published log; Now uses its last content change. Metadata-only edits never count.
+  const newestLog = new Map<string, string>();
+  for (const l of logs) if ((newestLog.get(l.card) ?? '') < l.date) newestLog.set(l.card, l.date);
+  const cardDates = new Map<string, string>();
+  for (const c of cards) {
+    const content = await contentDay(opts, c.entry.id);
+    const logDay = newestLog.get(c.slug) ?? '';
+    cardDates.set(c.entry.id, logDay > content ? logDay : content);
+  }
+  const nowDay = nowEntry ? await contentDay(opts, nowEntry.id) : '';
+
   const refs = new Map<string, AttachmentRef>();
   const collect = (body: string, entry: BrainEntry) => {
     for (const id of attachmentRefs(body, entry, opts.baseUrl)) {
@@ -1037,11 +1100,11 @@ export async function runExport(opts: ExportOptions): Promise<ExportResult> {
   const planned = new Map<string, string | Uint8Array>();
   for (const { entry, slug, parsed } of cards) {
     const body = rewriteImages(parsed.body, imageFiles, '../../assets/brain/', entry, opts.baseUrl);
-    planned.set(`${PROJECTS_DIR}/${slug}.md`, renderProject(entry, mapStatus(entry.status)!, parsed, body));
+    planned.set(`${PROJECTS_DIR}/${slug}.md`, renderProject(entry, mapStatus(entry.status)!, parsed, body, cardDates.get(entry.id)!));
   }
   if (nowEntry) {
     const body = rewriteImages(nowText, imageFiles, '../assets/brain/', nowEntry, opts.baseUrl);
-    planned.set(NOW_FILE, withBody([`updated: ${isoDay(nowEntry.modified, nowEntry.id)}`], body));
+    planned.set(NOW_FILE, withBody([`updated: ${nowDay}`], body));
   }
   for (const p of [...posts, ...logs]) {
     planned.set(p.file, withBody(p.front, rewriteImages(p.body, imageFiles, assetPrefix(p.file), p.entry, opts.baseUrl)));

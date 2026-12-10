@@ -103,6 +103,14 @@ async function standardRoutes(overrides: { projects?: BrainEntry[][]; now?: Brai
       }
       return { json: { items: [], next_cursor: null } }; // site-post / site-wiki / site-log: none here
     }
+    // One revision per entry (revision 1 at `modified`): the content date equals the entry date.
+    const revMatch = url.pathname.match(/^\/api\/v2\/entries\/([^/]+)\/revisions(?:\/(\d+))?$/);
+    if (revMatch) {
+      const entry = byId.get(decodeURIComponent(revMatch[1]));
+      if (!entry) return undefined;
+      if (!revMatch[2]) return { json: { items: [{ revision: 1, created_at: entry.modified, created_by: 'u', note: null, title: entry.title }], next_cursor: null } };
+      return { json: { entry_id: entry.id, revision: 1, created_at: entry.modified, created_by: 'u', note: null, snapshot: toV2Entry(entry) } };
+    }
     const entryMatch = url.pathname.match(/^\/api\/v2\/entries\/([^/]+)$/);
     if (entryMatch) {
       const entry = byId.get(decodeURIComponent(entryMatch[1]));
