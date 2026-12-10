@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 // Usage: node scripts/verify-dist.mjs [dist]
-// Fails (exit 1) if the built site contains a draft post, private addresses, emails, or secret-looking strings.
+// Fails (exit 1) if the built site contains a draft post, private addresses, emails, secret-looking strings, or
+// (in .html) inline scripts/styles, style= or on*= attributes that the strict CSP would block.
 import { readFile } from 'node:fs/promises';
 import { extname, relative } from 'node:path';
 import { walk } from './lib/walk.mjs';
-import { draftSlugs, scanPath, scanText } from './lib/scan.mjs';
+import { draftSlugs, scanHtml, scanPath, scanText } from './lib/scan.mjs';
 
 const TEXT_EXTENSIONS = new Set(['.html', '.xml', '.txt', '.js', '.mjs', '.css', '.json', '.svg', '.webmanifest', '.map']);
 
@@ -24,7 +25,9 @@ for (const file of files) {
   for (const f of scanPath(rel, slugs)) problems.push({ file: rel, ...f });
   if (!TEXT_EXTENSIONS.has(extname(file))) continue;
   scanned++;
-  for (const f of scanText(await readFile(file, 'utf8'), { draftSlugs: slugs })) problems.push({ file: rel, ...f });
+  const text = await readFile(file, 'utf8');
+  for (const f of scanText(text, { draftSlugs: slugs })) problems.push({ file: rel, ...f });
+  if (extname(file) === '.html') for (const f of scanHtml(text)) problems.push({ file: rel, ...f });
 }
 
 if (problems.length > 0) {

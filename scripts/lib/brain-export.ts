@@ -198,7 +198,7 @@ export function parseBody(content: string): { summary: string; links: Link[]; bo
 
 // ─── Safety lint ────────────────────────────────────────────────────────────
 
-/** Rules beyond scripts/lib/scan.mjs (shared with verify:dist), specific to Brain content. */
+/** Rules beyond scripts/lib/scan.mjs (shared with verify:dist; tokens and secret assignments live there), specific to Brain content. */
 const EXTRA_RULES: { rule: string; pattern: RegExp }[] = [
   {
     rule: 'cgnat-ipv4', // 100.64.0.0/10, the Tailscale range
@@ -207,12 +207,6 @@ const EXTRA_RULES: { rule: string; pattern: RegExp }[] = [
   {
     rule: 'internal-host',
     pattern: /(?<![A-Za-z0-9-])(?:[a-z0-9-]+\.)+(?:local|lan|internal|localdomain|home\.arpa|corp)(?![A-Za-z0-9-])/gi,
-  },
-  { rule: 'token', pattern: /(?<![A-Za-z0-9])xox[abposr]-[A-Za-z0-9-]{10,}/g },
-  {
-    rule: 'secret-assignment', // a long hex/base64 value within ~20 chars after key/token/secret/password
-    pattern:
-      /(?<![A-Za-z])(?:api[_-]?key|access[_-]?key|key|token|secret|password|passwd|credential)s?(?![A-Za-z])[^\n]{0,20}?(?<![A-Za-z0-9+/_=-])(?:[A-Fa-f0-9]{33,}|[A-Za-z0-9+/_-]{33,}={0,2})(?![A-Za-z0-9+/_=-])/gi,
   },
 ];
 
@@ -223,6 +217,7 @@ const RULE_ORDER = [
   'internal-host',
   'email',
   'token',
+  'bearer-token',
   'private-key',
   'secret-assignment',
 ];

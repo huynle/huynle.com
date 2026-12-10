@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { draftSlugs, scanPath, scanText } from '../scripts/lib/scan.mjs';
+import { draftSlugs, scanHtml, scanPath, scanText } from '../scripts/lib/scan.mjs';
 
 const rules = (text, opts) => scanText(text, opts).map((f) => f.rule);
 
@@ -49,6 +49,79 @@ describe('scanText', () => {
   it('flags a draft slug as a whole word only', () => {
     expect(rules('<a href="/posts/secret-plan/">', { draftSlugs: ['secret-plan'] })).toContain('draft-slug');
     expect(rules('<a href="/posts/secret-plan-v2/">', { draftSlugs: ['secret-plan'] })).toEqual([]);
+  });
+});
+
+describe('scanText: Brain tokens and secret assignments', () => {
+  const tail = 'Ab3_dE5-fG7hJ9kL2mN4pQ6rS8tV0wX'; // 32 chars, built here so no token literal is committed
+  it.each([
+    ['brn_' + tail, 'token'],
+    ['brr_' + tail, 'token'],
+    ['use brn_' + tail.slice(0, 16) + ' now', 'token'],
+    ['Authorization: Bearer ' + tail, 'bearer-token'],
+    ['curl -H "authorization: bearer ' + tail.slice(0, 20) + '"', 'bearer-token'],
+    ['BRAIN_TOKEN=brn_' + tail, 'token'],
+    ['BRAIN_TOKEN=brn_' + tail, 'secret-assignment'],
+    ['password=' + 'deadbeef'.repeat(5), 'secret-assignment'],
+    ['api_key: ' + 'QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVo0NTY3ODkw', 'secret-assignment'],
+    ['"secret":"' + 'Zx9'.repeat(12) + '"', 'secret-assignment'],
+  ])('flags %s as %s', (text, rule) => {
+    expect(rules(text)).toContain(rule);
+  });
+
+  it('does not flag ordinary prose or code that mentions tokens and passwords', () => {
+    const text = [
+      'Rotate the token every 90 days and set a password in the UI; the token budget was fine.',
+      'const token = await getToken(); headers.authorization = `Bearer ${token}`;',
+      'password: hunter2 (just kidding), api_key: <your key here>, BRAIN_TOKEN=... npm run brain:export',
+      'The Bearer scheme is described in RFC 6750. brn_short is not a token.',
+      'Commit https://github.com/huynle/x/commit/' + 'abcdef12'.repeat(5),
+    ].join('\n');
+    expect(scanText(text)).toEqual([]);
+  });
+
+  it('stays linear on pathological input (100 KB in well under a second)', () => {
+    const inputs = ['a.'.repeat(50_000), 'a'.repeat(100_000) + '@', 'token '.repeat(17_000), 'x@' + 'a.'.repeat(50_000)];
+    for (const input of inputs) {
+      const t0 = performance.now();
+      scanText(input);
+      expect(performance.now() - t0).toBeLessThan(1000);
+    }
+  });
+});
+
+describe('scanHtml (strict CSP: no inline code in dist HTML)', () => {
+  const html = (s) => scanHtml(s).map((f) => f.rule);
+  it('passes external scripts, JSON-free markup and escaped code samples', () => {
+    expect(
+      html(
+        '<script src="/js/site.js" defer></script><script type="module" src="/_astro/a.js"></script>' +
+          '<link rel="stylesheet" href="/_astro/x.css"><a data-on="x" href="/onboarding=1">x</a>' +
+          '<pre><code>&lt;p style=&quot;color:red&quot; onclick=&quot;x()&quot;&gt;&lt;script&gt;</code></pre>' +
+          '<p>Set onload= in your config, or style= in templates.</p>',
+      ),
+    ).toEqual([]);
+  });
+
+  it.each([
+    ['<script>alert(1)</script>', 'inline-script'],
+    ['<script type="text/javascript">\n var a = 1;</script>', 'inline-script'],
+    ['<SCRIPT >x()</SCRIPT>', 'inline-script'],
+    ['<style>body{color:red}</style>', 'inline-style'],
+    ['<style media="all">a{}</style>', 'inline-style'],
+    ['<p style="color:red">x</p>', 'style-attr'],
+    ["<div class=a STYLE='x'>", 'style-attr'],
+    ['<img src=x onerror="alert(1)">', 'event-handler'],
+    ['<a href="#"\n   onclick=go()>', 'event-handler'],
+    ['<body onLoad="x()">', 'event-handler'],
+  ])('flags %s as %s', (text, rule) => {
+    expect(html(text)).toContain(rule);
+  });
+
+  it('stays linear on an unclosed tag', () => {
+    const t0 = performance.now();
+    scanHtml('<a ' + 'x '.repeat(100_000));
+    expect(performance.now() - t0).toBeLessThan(1000);
   });
 });
 
