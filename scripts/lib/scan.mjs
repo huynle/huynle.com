@@ -1,3 +1,5 @@
+import { htmlToHast } from 'satteri';
+
 /**
  * Fail-closed checks for the built site: nothing private, secret, or unpublished may reach dist/.
  * Pure functions; scripts/verify-dist.mjs does the file walking.
@@ -61,30 +63,70 @@ export function scanText(text, { draftSlugs: slugs = [] } = {}) {
   return findings;
 }
 
-/** A start tag with its attributes; linear (`[^<>]` cannot run past the next tag). */
-const START_TAG = /<([A-Za-z][A-Za-z0-9-]*)((?:\s[^<>]*)?)>/g;
-const QUOTED = /"[^"]*"|'[^']*'/g;
-const INLINE_SCRIPT = /<script\b([^<>]*)>([\s\S]*?)<\/script\s*>/gi;
+const FORBIDDEN_ANYWHERE = new Set(['base', 'form', 'iframe', 'frame', 'frameset', 'object', 'embed', 'applet', 'portal']);
+/** Allowed in the layout (header icons) but never inside content (`.prose`). */
+const FORBIDDEN_IN_PROSE = new Set(['svg', 'math', 'script', 'meta', 'link', 'template', 'noscript']);
+const URL_PROPS = ['href', 'src', 'action', 'formAction', 'data', 'poster', 'cite', 'background', 'longDesc', 'ping', 'xLinkHref', 'srcSet'];
+const SAFE_DATA_IMAGE = /^data:image\/(?:png|jpe?g|gif|webp|avif)[;,]/;
+
+/** URL scheme as a browser sees it: ASCII whitespace and controls are ignored, case-insensitive. */
+function scheme(url) {
+  const cleaned = String(url).replace(/[\u0000-\u0020\u007f-\u009f]/g, '').toLowerCase();
+  return cleaned.match(/^([a-z][a-z0-9+.-]*):/)?.[1] ?? null;
+}
+
+const short = (node) => {
+  const attrs = Object.entries(node.properties ?? {}).map(([k, v]) => ` ${k}="${String(v).slice(0, 40)}"`).join('');
+  return `<${node.tagName}${attrs}>`.slice(0, 100);
+};
 
 /**
- * Strict-CSP check for built HTML (`script-src 'self'; style-src 'self'`): no inline script bodies, no `<style>`
- * elements, no `style=` attributes and no `on*=` event-handler attributes. Text content is HTML-escaped by the
- * build, so a literal `<` only ever starts real markup.
+ * Allowlist check of a built HTML page, on a real HTML parse (Sätteri / html5 tree builder, entities decoded):
+ * - nowhere: base, form, iframe, frame(set), object, embed, applet, portal; `<style>` elements; `<meta http-equiv>`;
+ *   `on*` or `style` attributes; javascript:/vbscript:/data: URLs (except data:image/raster in img src);
+ *   leftover Brain `attachment:` URLs; inline scripts; scripts not loaded from this origin;
+ * - meta/link only inside `<head>`; svg/math/script/meta/link/template/noscript never inside `.prose` content.
  * @param {string} html
  * @returns {{ rule: string, match: string }[]}
  */
 export function scanHtml(html) {
   const findings = [];
-  for (const m of html.matchAll(INLINE_SCRIPT)) {
-    if (m[2].trim() !== '') findings.push({ rule: 'inline-script', match: m[0].slice(0, 80) });
-  }
-  for (const m of html.matchAll(START_TAG)) {
-    const tag = m[1].toLowerCase();
-    const attrs = m[2].replace(QUOTED, '""');
-    if (tag === 'style') findings.push({ rule: 'inline-style', match: m[0].slice(0, 80) });
-    if (/(?:^|\s)style\s*=/i.test(attrs)) findings.push({ rule: 'style-attr', match: m[0].slice(0, 80) });
-    if (/(?:^|\s)on[a-z]+\s*=/i.test(attrs)) findings.push({ rule: 'event-handler', match: m[0].slice(0, 80) });
-  }
+  const add = (rule, node) => findings.push({ rule, match: short(node) });
+  const walk = (node, inHead, inProse) => {
+    if (node.type === 'element') {
+      const tag = node.tagName.toLowerCase();
+      const props = node.properties ?? {};
+      const classes = Array.isArray(props.className) ? props.className : [];
+      if (tag === 'head') inHead = true;
+      if (FORBIDDEN_ANYWHERE.has(tag)) add('forbidden-element', node);
+      if (tag === 'style') add('inline-style', node);
+      if (tag === 'meta' && ('httpEquiv' in props || 'http-equiv' in props)) add('meta-http-equiv', node);
+      if ((tag === 'meta' || tag === 'link') && !inHead) add('forbidden-element', node);
+      if (inProse && FORBIDDEN_IN_PROSE.has(tag)) add('forbidden-element', node);
+      if (tag === 'script') {
+        const body = (node.children ?? []).map((c) => c.value ?? '').join('').trim();
+        const src = typeof props.src === 'string' ? props.src : '';
+        if (body !== '' || src === '') add('inline-script', node);
+        else if (!/^\/(?!\/)/.test(src)) add('external-script', node);
+      }
+      for (const [key, value] of Object.entries(props)) {
+        if (/^on/i.test(key)) add('event-handler', node);
+        if (key === 'style') add('style-attr', node);
+        if (!URL_PROPS.includes(key)) continue;
+        for (const url of Array.isArray(value) ? value : [value]) {
+          const s = scheme(url);
+          if (s === 'attachment') add('attachment-url', node);
+          else if (s === 'javascript' || s === 'vbscript') add('unsafe-url', node);
+          else if (s === 'data' && !(tag === 'img' && key === 'src' && SAFE_DATA_IMAGE.test(String(url).trim().toLowerCase()))) {
+            add('unsafe-url', node);
+          }
+        }
+      }
+      if (classes.includes('prose')) inProse = true;
+    }
+    for (const child of node.children ?? []) walk(child, inHead && node.tagName !== 'body', inProse);
+  };
+  walk(htmlToHast(html), false, false);
   return findings;
 }
 

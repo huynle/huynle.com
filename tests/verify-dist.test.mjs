@@ -125,6 +125,49 @@ describe('scanHtml (strict CSP: no inline code in dist HTML)', () => {
   });
 });
 
+describe('scanHtml: parsed allowlist over whole built pages', () => {
+  const page = (body, head = '') =>
+    '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">' +
+    '<link rel="stylesheet" href="/_astro/Base.x.css"><link rel="icon" href="/img/favicon.png">' + head +
+    '<script src="/js/site.js"></script></head><body><header><svg viewBox="0 0 24 24"><path d="M1 1"></path></svg></header>' +
+    '<main><article><div class="prose article__body">' + body + '</div></article></main></body></html>';
+  const rules = (html) => [...new Set(scanHtml(html).map((f) => f.rule))].sort();
+
+  it('passes the real layout: head meta/link, same-origin site.js, header SVG icons, data:image img, prose markup', () => {
+    expect(
+      rules(page('<p>Hi <a href="https://x.example">x</a> <a href="mailto:a@b">m</a> <a href="#t">t</a></p>' +
+        '<img src="/_astro/a.webp" alt=""><img src="data:image/png;base64,iVBORw0KGgo=" alt="">' +
+        '<pre class="astro-code"><code><span class="sk-ff79c6">&lt;script&gt;</span></code></pre>' +
+        '<input type="checkbox" checked disabled>')),
+    ).toEqual([]);
+  });
+
+  it.each([
+    ['meta refresh in prose', page('<meta http-equiv="refresh" content="0;url=https://evil.example">'), 'meta-http-equiv'],
+    ['meta refresh in head', page('', '<meta http-equiv="refresh" content="0;url=https://evil.example">'), 'meta-http-equiv'],
+    ['base', page('<base href="https://evil.example/">'), 'forbidden-element'],
+    ['form', page('<form action="https://evil.example"><input name="q"></form>'), 'forbidden-element'],
+    ['iframe', page('<iframe src="https://evil.example"></iframe>'), 'forbidden-element'],
+    ['object', page('<object data="x.swf"></object>'), 'forbidden-element'],
+    ['embed', page('<embed src="x.swf">'), 'forbidden-element'],
+    ['svg in prose', page('<svg><circle r="1"></circle></svg>'), 'forbidden-element'],
+    ['math in prose', page('<math><mi>x</mi></math>'), 'forbidden-element'],
+    ['link in body', page('<link rel="stylesheet" href="/x.css">'), 'forbidden-element'],
+    ['external script', page('', '<script src="https://evil.example/x.js"></script>'), 'external-script'],
+    ['protocol-relative script', page('', '<script src="//evil.example/x.js"></script>'), 'external-script'],
+    ['inline script', page('<script>alert(1)</script>'), 'inline-script'],
+    ['style element', page('<style>a{}</style>'), 'inline-style'],
+    ['quoted > then onerror', page('<img src="a>b" onerror="alert(1)">'), 'event-handler'],
+    ['entity/tab javascript:', page('<a href="jav&#x61;script:alert(1)">a</a><a href="java&#9;script:x">b</a>'), 'unsafe-url'],
+    ['data: html link', page('<a href="data:text/html,x">a</a>'), 'unsafe-url'],
+    ['data:image/svg img', page('<img src="data:image/svg+xml,x">'), 'unsafe-url'],
+    ['attachment: url', page('<img src="attachment:att1">'), 'attachment-url'],
+    ['style attr', page('<p style="color:red">x</p>'), 'style-attr'],
+  ])('flags %s', (_name, html, rule) => {
+    expect(rules(html)).toContain(rule);
+  });
+});
+
 describe('scanPath', () => {
   it('flags output files whose path contains a draft slug', () => {
     expect(scanPath('posts/secret-plan/index.html', ['secret-plan']).map((f) => f.rule)).toEqual(['draft-slug']);

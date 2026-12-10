@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Usage: node scripts/verify-dist.mjs [dist]
 // Fails (exit 1) if the built site contains a draft post, private addresses, emails, secret-looking strings, or
-// (in .html) inline scripts/styles, style= or on*= attributes that the strict CSP would block.
+// (in .html, on a real HTML parse) anything outside the HTML allowlist: inline scripts/styles, style= or on*=
+// attributes, base/form/iframe/object/embed, meta http-equiv, javascript:/data: URLs, leftover attachment: URLs.
 import { readFile } from 'node:fs/promises';
 import { extname, relative } from 'node:path';
 import { walk } from './lib/walk.mjs';
