@@ -5,7 +5,7 @@ summary: "My homelab runs a k3s cluster managed by Flux, so every app ships the 
 links:
   - label: "Site source"
     url: "https://github.com/huynle/huynle.com"
-updated: 2026-10-23
+updated: 2026-12-10
 brainId: "p3ye2pq3"
 ---
 
