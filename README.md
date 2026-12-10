@@ -155,10 +155,18 @@ diff means no PR; an open sync PR that no longer differs from `main` is closed. 
    else → no auto-merge; the PR stays open for review;
 2. dispatches `ci.yml` on `brain-sync` (pushes made with `GITHUB_TOKEN` don't trigger workflows) and waits up to 35
    minutes for it to succeed on the PR's head commit (including the Docker build and container smoke test). Failure or
-   timeout → the PR stays open;
+   timeout → the PR stays open. An unchanged head with no successful (or running) `ci.yml` run gets one fresh dispatch
+   per hourly run, so a flaky failure heals on the next hour;
 3. squash-merges the PR, pinned to that head commit, and deletes the branch;
 4. dispatches `release.yml` on `main`. A merge made with `GITHUB_TOKEN` does not trigger the `push` event, so without
    this dispatch nothing would be released; `workflow_dispatch` is exempt from that rule. Flux then promotes the image.
+
+Generated paths are `src/content/{projects,logs}/*.md`, `src/content/now.md`, `src/content/posts/**/*.md` (not
+`draft-example.md`, never `.mdx`) and `src/assets/brain/*.{png,jpg,gif,webp,avif}`.
+
+Permissions are per job: `sync` gets `contents: write` + `pull-requests: write`, checks out with
+`persist-credentials: false` (no token on disk while `npm ci`, the export and the build run) and passes the token to
+git only in the push step; `automerge` adds `actions: write` for the two dispatches.
 
 `main` has no branch protection or rulesets (checked 2026-12-10), so the `GITHUB_TOKEN` merge (`contents: write`,
 `pull-requests: write`) is allowed. If protection with required reviews is added later, auto-merge stops (the PR
