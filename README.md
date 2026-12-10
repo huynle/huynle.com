@@ -141,6 +141,12 @@ opened. Fix the entry in Brain and re-run. Token rules cover GitHub/OpenAI/Slack
 Brain `brn_`/`brr_` tokens, JWTs, `Bearer <credential>` and `password|secret|token|api_key…` **assignments** (`=`/`:`),
 so prose such as "the key commit was <sha>" is not flagged.
 
+**Parser limits (fail closed, before any parsing):** a body with more than 2,000 HTML entities, more than 5,000
+`_`/`*` delimiter runs, or a single `_`/`*` run longer than 1,000 characters fails the export with the entry id and
+the reason. The Markdown parser is quadratic on these (time or memory) and could otherwise stall or crash every
+hourly sync; real posts are far below (max 110 runs, 1 entity). Summaries and search text are computed by linear
+scanners (`src/lib/inline-markdown.ts`) that give the same results as the old regexes.
+
 **HTML is an allowlist, enforced three times:**
 
 1. **Render (authoritative):** every Markdown document (posts, wiki, logs, project cards, Now) is rendered by
