@@ -2,7 +2,10 @@ import { defineCollection } from 'astro:content';
 import { glob } from 'astro/loaders';
 import { z } from 'astro/zod';
 
-/** Articles and migrated notes written in this repo. `draft: true` keeps a post out of production builds. */
+/**
+ * GENERATED from Brain (`public,site-post` / `public,site-wiki`) by scripts/brain-export.ts, except the hand-written
+ * test fixture draft-example.md. `draft: true` keeps a post out of production builds.
+ */
 const posts = defineCollection({
   loader: glob({ base: './src/content/posts', pattern: '**/*.{md,mdx}' }),
   schema: ({ image }) =>
@@ -21,7 +24,22 @@ const posts = defineCollection({
       categories: z.array(z.string()).default([]),
       archived: z.boolean().default(false),
       legacyPath: z.string().optional(),
+      /** Traces the post back to its Brain entry. Never rendered. */
+      brainId: z.string().optional(),
     }),
+});
+
+/** GENERATED from Brain (`public,site-log` + `project:<slug>`): short dated project updates, newest first. */
+const logs = defineCollection({
+  loader: glob({ base: './src/content/logs', pattern: '*.md' }),
+  schema: z.object({
+    title: z.string(),
+    date: z.coerce.date(),
+    /** Slug of the project card (src/content/projects/<project>.md) this update belongs to. */
+    project: z.string(),
+    summary: z.string(),
+    brainId: z.string(),
+  }),
 });
 
 /** GENERATED from Brain by scripts/brain-export.ts. Do not edit by hand. */
@@ -46,4 +64,4 @@ const now = defineCollection({
   }),
 });
 
-export const collections = { posts, projects, now };
+export const collections = { posts, projects, now, logs };

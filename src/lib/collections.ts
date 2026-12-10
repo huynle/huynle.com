@@ -28,6 +28,13 @@ export async function getProjects(): Promise<CollectionEntry<'projects'>[]> {
   return (await getCollection('projects')).sort(byProjectOrder);
 }
 
+export type LogEntry = CollectionEntry<'logs'>;
+
+/** Project updates, newest first (ties by id). */
+export async function getLogs(): Promise<LogEntry[]> {
+  return (await getCollection('logs')).sort(byDateDesc);
+}
+
 export async function getNow(): Promise<CollectionEntry<'now'>> {
   const now = await getEntry('now', 'now');
   if (!now) throw new Error('src/content/now.md is missing');

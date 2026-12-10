@@ -787,6 +787,72 @@ a:hover {
   color: var(--link);
 }
 
+/* ---------- Project logs (Brain-fed, /log/ and project "Updates") ---------- */
+.post-row__project {
+  margin: 0.2em 0 0;
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.updates {
+  margin-top: 2.5rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--rule);
+}
+
+.log-timeline {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.log-item {
+  padding-block: 1rem;
+  border-bottom: 1px solid var(--rule);
+  scroll-margin-top: 1rem;
+}
+
+.log-item:first-child {
+  padding-top: 0.25rem;
+}
+
+.log-item:last-child {
+  border-bottom: 0;
+}
+
+.log-item__meta {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.log-item__date {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.log-item__title {
+  margin: 0.25em 0 0.6em;
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.log-item__title a {
+  color: var(--link);
+}
+
+.log-item__title a:hover {
+  color: var(--link-hover);
+}
+
+.log-item__body > :last-child {
+  margin-bottom: 0;
+}
+
 /* ---------- Project cards (Brain-fed) ---------- */
 .project {
   display: grid;

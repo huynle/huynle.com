@@ -5,31 +5,32 @@ import FormattedDate from '../../components/FormattedDate.astro';
 import Status from '../../components/Status.astro';
 import SectionLabel from '../../components/SectionLabel.astro';
 import PostList from '../../components/PostList.astro';
-import { getProjects, getProjectTopics, type PostEntry } from '../../lib/collections';
+import LogTimeline from '../../components/LogTimeline.astro';
+import { getLogs, getProjects, getProjectTopics, type LogEntry, type PostEntry } from '../../lib/collections';
 import type { TaxonomyGroup } from '../../lib/content';
 
 export async function getStaticPaths() {
-  const [projects, topics] = await Promise.all([getProjects(), getProjectTopics()]);
+  const [projects, topics, logs] = await Promise.all([getProjects(), getProjectTopics(), getLogs()]);
   const projectSlugs = new Set(projects.map((p) => p.id));
 
   const projectPaths = projects.map((project) => ({
     params: { slug: project.id },
-    props: { kind: 'project' as const, project, topic: undefined },
+    props: { kind: 'project' as const, project, topic: undefined, logs: logs.filter((l) => l.data.project === project.id) },
   }));
 
   const topicPaths = topics
     .filter((topic) => !projectSlugs.has(topic.slug))
     .map((topic) => ({
       params: { slug: topic.slug },
-      props: { kind: 'topic' as const, project: undefined, topic },
+      props: { kind: 'topic' as const, project: undefined, topic, logs: [] as LogEntry[] },
     }));
 
   return [...projectPaths, ...topicPaths];
 }
 
 type Props =
-  | { kind: 'project'; project: CollectionEntry<'projects'>; topic: undefined }
-  | { kind: 'topic'; project: undefined; topic: TaxonomyGroup<PostEntry> };
+  | { kind: 'project'; project: CollectionEntry<'projects'>; topic: undefined; logs: LogEntry[] }
+  | { kind: 'topic'; project: undefined; topic: TaxonomyGroup<PostEntry>; logs: LogEntry[] };
 
 const props = Astro.props;
 const rendered = props.kind === 'project' ? await render(props.project) : null;
@@ -64,6 +65,14 @@ const ProjectContent = rendered?.Content;
                 </li>
               ))}
             </ul>
+          </section>
+        )}
+        {props.logs.length > 0 && (
+          <section class="updates" aria-labelledby="updates-title">
+            <h2 id="updates-title" class="kicker mono">
+              Updates <span class="muted">({props.logs.length})</span>
+            </h2>
+            <LogTimeline logs={props.logs} />
           </section>
         )}
         <footer class="article__foot mono">

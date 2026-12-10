@@ -1,0 +1,43 @@
+---
+import { render, type CollectionEntry } from 'astro:content';
+import FormattedDate from './FormattedDate.astro';
+
+interface Props {
+  /** Newest first. */
+  logs: CollectionEntry<'logs'>[];
+  /** Card titles by project slug; when given, each update links to its project. */
+  projectTitles?: Map<string, string>;
+  /** Heading level of each update's title (h2 on /log/, h3 under a project's "Updates" section). */
+  level?: 2 | 3;
+}
+const { logs, projectTitles, level = 3 } = Astro.props;
+const items = await Promise.all(logs.map(async (log) => ({ log, Content: (await render(log)).Content })));
+const Heading = level === 2 ? 'h2' : 'h3';
+---
+
+<ol class="log-timeline">
+  {
+    items.map(({ log, Content }) => (
+      <li class="log-item" id={log.id}>
+        <p class="log-item__meta mono">
+          <a class="log-item__date" href={`/log/${log.id}/`}>
+            <FormattedDate date={log.data.date} />
+          </a>
+          {projectTitles && (
+            <>
+              {' '}
+              <span class="sep" aria-hidden="true">·</span>{' '}
+              <a href={`/projects/${log.data.project}/`}>{projectTitles.get(log.data.project) ?? log.data.project}</a>
+            </>
+          )}
+        </p>
+        <Heading class="log-item__title">
+          <a href={`/log/${log.id}/`}>{log.data.title}</a>
+        </Heading>
+        <div class="prose log-item__body">
+          <Content />
+        </div>
+      </li>
+    ))
+  }
+</ol>

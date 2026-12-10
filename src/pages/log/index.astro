@@ -1,0 +1,26 @@
+---
+import Base from '../../layouts/Base.astro';
+import SectionLabel from '../../components/SectionLabel.astro';
+import LogTimeline from '../../components/LogTimeline.astro';
+import { getLogs, getProjects } from '../../lib/collections';
+
+const [logs, projects] = await Promise.all([getLogs(), getProjects()]);
+const projectTitles = new Map(projects.map((p) => [p.id, p.data.title]));
+---
+
+<Base title="Log" description="Short, dated progress updates from the projects Huy Le is building.">
+  <header class="wrap page-head">
+    <p class="kicker mono">Log</p>
+    <h1 class="page-head__title">Log</h1>
+    <p class="page-head__lede">
+      Short progress updates from the <a href="/projects/">projects</a> I'm building, newest first. Also in the{' '}
+      <a href="/rss.xml">RSS feed</a>.
+    </p>
+  </header>
+  <section class="wrap section" aria-labelledby="log-entries">
+    <SectionLabel n={String(logs.length).padStart(2, '0')} label="Updates" id="log-entries" />
+    <div class="section__body">
+      {logs.length > 0 ? <LogTimeline logs={logs} projectTitles={projectTitles} level={2} /> : <p class="muted">No updates yet.</p>}
+    </div>
+  </section>
+</Base>

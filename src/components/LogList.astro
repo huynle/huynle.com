@@ -1,0 +1,33 @@
+---
+import type { CollectionEntry } from 'astro:content';
+import FormattedDate from './FormattedDate.astro';
+
+interface Props {
+  /** Newest first. */
+  logs: CollectionEntry<'logs'>[];
+  /** Card titles by project slug. */
+  projectTitles: Map<string, string>;
+}
+const { logs, projectTitles } = Astro.props;
+---
+
+<ol class="index-list post-list">
+  {
+    logs.map((log) => (
+      <li class="post-row">
+        <span class="post-row__date mono muted">
+          <FormattedDate date={log.data.date} />
+        </span>
+        <div>
+          <h3 class="post-row__title">
+            <a href={`/log/${log.id}/`}>{log.data.title}</a>
+          </h3>
+          <p class="post-row__project mono">
+            <a href={`/projects/${log.data.project}/`}>{projectTitles.get(log.data.project) ?? log.data.project}</a>
+          </p>
+          {log.data.summary && <p class="post-row__summary">{log.data.summary}</p>}
+        </div>
+      </li>
+    ))
+  }
+</ol>

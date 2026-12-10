@@ -1,5 +1,5 @@
 import type { APIRoute } from 'astro';
-import { getNow, getPostsByLastMod, getProjects } from '../lib/collections';
+import { getLogs, getNow, getPostsByLastMod, getProjects } from '../lib/collections';
 import { extractSearchText, formatDate } from '../lib/content';
 
 export interface SearchDocument {
@@ -20,11 +20,13 @@ const SECTION_LABEL: Record<string, string> = {
 };
 
 export const GET: APIRoute = async () => {
-  const [posts, projects, now] = await Promise.all([
+  const [posts, projects, now, logs] = await Promise.all([
     getPostsByLastMod(),
     getProjects(),
     getNow(),
+    getLogs(),
   ]);
+  const projectTitles = new Map(projects.map((p) => [p.id, p.data.title]));
 
   const docs: SearchDocument[] = [
     ...posts.map((post) => {
@@ -56,6 +58,15 @@ export const GET: APIRoute = async () => {
       summary: project.data.summary,
       tags: [project.data.status],
       body: extractSearchText(project.body ?? '', 400),
+    })),
+    ...logs.map((log) => ({
+      url: `/log/${log.id}/`,
+      title: log.data.title,
+      section: `Log · ${projectTitles.get(log.data.project) ?? log.data.project}`,
+      date: formatDate(log.data.date),
+      summary: log.data.summary,
+      tags: ['log', log.data.project],
+      body: extractSearchText(log.body ?? '', 400),
     })),
     {
       url: '/now/',

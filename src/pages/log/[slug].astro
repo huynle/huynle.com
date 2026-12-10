@@ -1,0 +1,45 @@
+---
+import { render, type CollectionEntry } from 'astro:content';
+import Base from '../../layouts/Base.astro';
+import FormattedDate from '../../components/FormattedDate.astro';
+import { getLogs, getProjects } from '../../lib/collections';
+
+export async function getStaticPaths() {
+  const [logs, projects] = await Promise.all([getLogs(), getProjects()]);
+  const titles = new Map(projects.map((p) => [p.id, p.data.title]));
+  return logs.map((log) => {
+    const projectTitle = titles.get(log.data.project);
+    // The export guarantees every log's project has a card; fail the build rather than publish a dangling link.
+    if (!projectTitle) throw new Error(`log ${log.id}: project "${log.data.project}" has no card in src/content/projects`);
+    return { params: { slug: log.id }, props: { log, projectTitle } };
+  });
+}
+
+interface Props {
+  log: CollectionEntry<'logs'>;
+  projectTitle: string;
+}
+const { log, projectTitle } = Astro.props;
+const { Content } = await render(log);
+---
+
+<Base title={`${log.data.title} · ${projectTitle}`} description={log.data.summary} type="article">
+  <article class="wrap article">
+    <header class="article__head">
+      <p class="kicker mono">
+        <a href="/log/">Log</a> <span class="sep" aria-hidden="true">/</span>
+        <a href={`/projects/${log.data.project}/`}>{projectTitle}</a> <span class="sep" aria-hidden="true">·</span>
+        <FormattedDate date={log.data.date} />
+      </p>
+      <h1 class="article__title">{log.data.title}</h1>
+    </header>
+    <div class="prose article__body">
+      <Content />
+    </div>
+    <footer class="article__foot mono">
+      <a href={`/projects/${log.data.project}/#updates-title`}><span aria-hidden="true">←</span> All {projectTitle} updates</a>
+      <a href="/log/">Full log</a>
+      <a href="/rss.xml">RSS</a>
+    </footer>
+  </article>
+</Base>

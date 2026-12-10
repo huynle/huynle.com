@@ -4,9 +4,11 @@ import Base from '../layouts/Base.astro';
 import SectionLabel from '../components/SectionLabel.astro';
 import ProjectList from '../components/ProjectList.astro';
 import PostList from '../components/PostList.astro';
+import LogList from '../components/LogList.astro';
 import FormattedDate from '../components/FormattedDate.astro';
 import TagCloud from '../components/TagCloud.astro';
 import {
+  getLogs,
   getNow,
   getPostsByLastMod,
   getProjects,
@@ -15,19 +17,22 @@ import {
   getWorkshopTopics,
 } from '../lib/collections';
 
-const [now, allProjects, postsByLastMod, projectTopics, workshopTopics, tagCloud] = await Promise.all([
+const [now, allProjects, postsByLastMod, projectTopics, workshopTopics, tagCloud, logs] = await Promise.all([
   getNow(),
   getProjects(),
   getPostsByLastMod(),
   getProjectTopics(),
   getWorkshopTopics(),
   getTagCloud(),
+  getLogs(),
 ]);
 
 const { Content: NowContent } = await render(now);
 const activeProjects = allProjects.filter((p) => p.data.status === 'active');
 const featuredProjects = activeProjects.length > 0 ? activeProjects : allProjects;
 const latestEdits = postsByLastMod.filter((p) => !p.data.archived).slice(0, 10);
+const latestUpdates = logs.slice(0, 5);
+const projectTitles = new Map(allProjects.map((p) => [p.id, p.data.title]));
 ---
 
 <Base>
@@ -86,6 +91,18 @@ const latestEdits = postsByLastMod.filter((p) => !p.data.archived).slice(0, 10);
       </div>
     </div>
   </section>
+
+  {
+    latestUpdates.length > 0 && (
+      <section class="wrap section" aria-labelledby="latest-updates-title">
+        <SectionLabel n="03" label="Latest Updates" id="latest-updates-title" href="/log/" linkLabel="Full log" />
+        <div class="section__body">
+          <p class="section__sub mono muted">Short progress notes from active projects</p>
+          <LogList logs={latestUpdates} projectTitles={projectTitles} />
+        </div>
+      </section>
+    )
+  }
 
   <section class="wrap section" aria-labelledby="latest-edits-title">
     <SectionLabel n="03" label="Latest Edits" id="latest-edits-title" href="/posts/" linkLabel="All posts" />
