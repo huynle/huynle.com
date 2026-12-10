@@ -15,7 +15,8 @@
  */
 import { mkdir, readdir, readFile, rm, rmdir, writeFile } from 'node:fs/promises';
 import { dirname, join, posix } from 'node:path';
-import { scanHtml, scanText } from './scan.mjs';
+import { htmlToHast, markdownToMdast } from 'satteri';
+import { scanText } from './scan.mjs';
 
 export type BrainEntry = {
   id: string;
@@ -226,29 +227,78 @@ const RULE_ORDER = [
   'raw-html',
 ];
 
-/** Markdown with fenced and inline code removed: code is escaped when rendered, so it can't inject markup. */
-function stripCode(markdown: string): string {
-  return markdown
-    .replace(/^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?^ {0,3}\1[^\n]*$/gm, ' ')
-    .replace(/(`+)[^`]*?\1/g, ' ');
+// ─── Markdown structure (Sätteri mdast: the same parser the site renders with) ──
+
+type MdNode = {
+  type: string;
+  value?: string;
+  url?: string;
+  identifier?: string;
+  tagName?: string;
+  properties?: Record<string, unknown>;
+  children?: MdNode[];
+  position?: { start: { offset?: number }; end: { offset?: number } };
+};
+
+/** GFM is on for the site (Sätteri's default); positions are UTF-16 offsets into the source. */
+const parseMarkdown = (markdown: string): MdNode => markdownToMdast(markdown, { features: { gfm: true } }) as MdNode;
+
+function walk(node: MdNode, visit: (n: MdNode) => void): void {
+  visit(node);
+  for (const child of node.children ?? []) walk(child, visit);
 }
 
-const DANGEROUS_ELEMENT = /<\/?(?:script|style|iframe|object|embed)\b/i;
-/** `javascript:` (or an entity-obfuscated scheme) where Markdown or HTML takes a URL. */
-const JS_URL = [
-  /(?:\]\(\s*<?|<|(?:href|src|action|formaction|xlink:href|data)\s*=\s*["']?)\s*javascript\s*:/i,
-  /^\s*\[[^\]\n]+\]:\s*<?\s*javascript\s*:/im,
-  /(?:\]\(\s*<?|(?:href|src)\s*=\s*["']?)[^)\s"'<>]*&(?:#|colon;|tab;|newline;)/i,
-];
+/** The URL scheme as a browser sees it (ASCII whitespace/controls ignored, entities already decoded), or null. */
+function urlScheme(url: string): string | null {
+  const cleaned = url.replace(/[\u0000-\u0020\u007f-\u009f]/g, '').toLowerCase();
+  return cleaned.match(/^([a-z][a-z0-9+.-]*):/)?.[1] ?? null;
+}
+
+const SAFE_SCHEMES = new Set(['http', 'https', 'mailto']);
+/** Elements a body may never contain, even though the site's renderer would drop them (early, fast signal). */
+const DENIED_ELEMENTS = new Set([
+  'script', 'style', 'iframe', 'object', 'embed', 'meta', 'base', 'form', 'link', 'svg', 'math',
+  'frame', 'frameset', 'applet', 'template', 'noscript', 'portal',
+]);
+const HTML_URL_PROPS = new Set(['href', 'src', 'action', 'formAction', 'data', 'poster', 'cite', 'background', 'longDesc', 'ping', 'xLinkHref', 'srcSet']);
+
+/** True when a raw HTML fragment holds a denied element, an on*= / style= attribute, or a non-http(s)/mailto URL. */
+function unsafeHtml(html: string): boolean {
+  let bad = false;
+  walk(htmlToHast(html, { fragment: true }) as MdNode, (n) => {
+    if (bad || n.type !== 'element') return;
+    if (DENIED_ELEMENTS.has(String(n.tagName).toLowerCase())) bad = true;
+    for (const [key, value] of Object.entries(n.properties ?? {})) {
+      if (/^on/i.test(key) || key === 'style') bad = true;
+      if (HTML_URL_PROPS.has(key)) {
+        for (const url of Array.isArray(value) ? value : [value]) {
+          const scheme = urlScheme(String(url));
+          if (scheme !== null && !SAFE_SCHEMES.has(scheme)) bad = true;
+        }
+      }
+    }
+  });
+  return bad;
+}
 
 /**
- * Raw HTML the strict CSP site must never render: script/style/iframe/object/embed elements, `javascript:` URLs,
- * and `on*=` / `style=` attributes. Raw `<div>`, `<img>`, `<details>` etc. stay allowed.
+ * Unsafe markup in a Markdown body, judged on the parsed tree (no regex code-stripping): raw `html` nodes are parsed
+ * as HTML and checked, and every link/definition/image URL (entity-decoded by the parser) must be relative, http(s)
+ * or mailto; images and definitions may also use `attachment:`. Code spans and blocks are code, never markup.
+ * This is the exporter's early signal; the site's renderer sanitizes with an allowlist regardless.
  */
 export function hasDangerousHtml(markdown: string): boolean {
-  const text = stripCode(markdown);
-  if (DANGEROUS_ELEMENT.test(text) || JS_URL.some((r) => r.test(text))) return true;
-  return scanHtml(text).some((f) => f.rule === 'event-handler' || f.rule === 'style-attr');
+  let bad = false;
+  walk(parseMarkdown(markdown), (n) => {
+    if (bad) return;
+    if (n.type === 'html' && n.value && unsafeHtml(n.value)) bad = true;
+    if ((n.type === 'link' || n.type === 'image' || n.type === 'definition') && n.url !== undefined) {
+      const scheme = urlScheme(n.url);
+      const ok = scheme === null || SAFE_SCHEMES.has(scheme) || (scheme === 'attachment' && n.type !== 'link');
+      if (!ok) bad = true;
+    }
+  });
+  return bad;
 }
 
 /** Lints title + content. Returns one finding per (entry, rule); the matched text is deliberately dropped. */
@@ -364,14 +414,10 @@ export async function fetchAllEntries(opts: FetchOptions, tags: string[]): Promi
 
 // ─── Attachments ────────────────────────────────────────────────────────────
 
-/**
- * `![alt](attachment:<id>)` or a Brain attachment content URL (`<origin>/api/v<n>/attachments/<id>/content`), with an
- * optional `"title"`. Groups: 1 alt, 2 id (attachment:), 3 origin, 4 API version, 5 id (URL), 6 query, 7 title.
- */
-const IMAGE_REF =
-  /!\[([^\]]*)\]\((?:attachment:([A-Za-z0-9_-]+)|(https?:\/\/[^)\s/]+)\/api\/v(\d+)\/attachments\/([A-Za-z0-9_-]+)\/content([^)\s]*))(\s+"[^"\n]*")?\)/g;
-/** Any Brain attachment reference, image or not: each one must be a valid IMAGE_REF. */
-const ANY_ATTACHMENT_REF = /\]\(\s*<?attachment:|\/api\/v\d+\/attachments\//g;
+/** A Brain attachment content URL path, as accepted on BRAIN_URL's origin. */
+const ATTACHMENT_PATH = /^\/api\/v2\/attachments\/([A-Za-z0-9_-]+)\/content$/;
+const ATTACHMENT_ID = /^[A-Za-z0-9_-]+$/;
+const LOOKS_LIKE_ATTACHMENT = /^\s*attachment:|\/api\/v\d+\/attachments\//i;
 
 const IMAGE_EXT: Record<string, string> = {
   'image/png': '.png',
@@ -385,21 +431,64 @@ const IMAGE_EXT: Record<string, string> = {
 type AttachmentRef = { id: string; entryIds: Set<string> };
 
 /**
- * Image refs in an entry body. Content URLs must be `/api/v2/` on BRAIN_URL's origin; any other attachment
- * reference (another host, another API version, a non-image link) fails the export.
+ * The attachment id a URL points at, or null for an ordinary URL. `attachment:<id>` and
+ * `<BRAIN_URL origin>/api/v2/attachments/<id>/content` are accepted; any other attachment-looking URL (other host,
+ * other API version, odd id) fails the export.
  */
-function attachmentRefs(body: string, entry: BrainEntry, baseUrl: string): string[] {
-  const origin = new URL(baseUrl).origin.toLowerCase();
-  const ids: string[] = [];
-  for (const m of body.matchAll(IMAGE_REF)) {
-    if (m[3] !== undefined && (m[3].toLowerCase() !== origin || m[4] !== '2')) {
-      throw new ExportDataError(entry.id, `attachment URL is not ${origin}/api/v2/`);
-    }
-    ids.push((m[2] ?? m[5]) as string);
+function attachmentId(url: string, entry: BrainEntry, origin: string): string | null {
+  if (!LOOKS_LIKE_ATTACHMENT.test(url)) return null;
+  if (url.startsWith('attachment:')) {
+    const id = url.slice('attachment:'.length);
+    if (ATTACHMENT_ID.test(id)) return id;
+  } else if (URL.canParse(url)) {
+    const u = new URL(url);
+    const m = u.pathname.match(ATTACHMENT_PATH);
+    if (u.origin.toLowerCase() === origin && m) return m[1];
   }
-  const anyRefs = body.match(ANY_ATTACHMENT_REF)?.length ?? 0;
-  if (anyRefs !== ids.length) throw new ExportDataError(entry.id, 'attachment reference that is not an image');
-  return ids;
+  throw new ExportDataError(entry.id, `attachment URL is not attachment:<id> or ${origin}/api/v2/attachments/<id>/content`);
+}
+
+type AttachmentUse = { node: MdNode; id: string };
+
+/**
+ * Attachment uses in a body, from the parsed tree: inline images and the definitions that reference-style images
+ * (`![a][r]` + `[r]: attachment:<id>`) resolve to. An attachment behind a link, a link reference, or raw HTML fails.
+ */
+function attachmentUses(body: string, entry: BrainEntry, baseUrl: string): AttachmentUse[] {
+  const origin = new URL(baseUrl).origin.toLowerCase();
+  const tree = parseMarkdown(body);
+  const definitions = new Map<string, MdNode>();
+  const imageRefs = new Set<string>();
+  const linkRefs = new Set<string>();
+  const uses: AttachmentUse[] = [];
+  walk(tree, (n) => {
+    if (n.type === 'definition' && n.identifier && !definitions.has(n.identifier)) definitions.set(n.identifier, n);
+    if (n.type === 'imageReference' && n.identifier) imageRefs.add(n.identifier);
+    if (n.type === 'linkReference' && n.identifier) linkRefs.add(n.identifier);
+    if (n.type === 'image' && n.url !== undefined) {
+      const id = attachmentId(n.url, entry, origin);
+      if (id) uses.push({ node: n, id });
+    }
+    if (n.type === 'link' && n.url !== undefined && attachmentId(n.url, entry, origin)) {
+      throw new ExportDataError(entry.id, 'attachment reference that is not an image (a link)');
+    }
+    if (n.type === 'html' && n.value && LOOKS_LIKE_ATTACHMENT.test(n.value.replace(/^[\s\S]*?(?=attachment:|\/api\/)/, ''))) {
+      throw new ExportDataError(entry.id, 'attachment reference that is not an image (raw HTML)');
+    }
+  });
+  for (const [identifier, def] of definitions) {
+    const id = def.url === undefined ? null : attachmentId(def.url, entry, origin);
+    if (!id) continue;
+    if (linkRefs.has(identifier) || !imageRefs.has(identifier)) {
+      throw new ExportDataError(entry.id, `attachment definition [${identifier}] is not used only by images`);
+    }
+    uses.push({ node: def, id });
+  }
+  return uses;
+}
+
+function attachmentRefs(body: string, entry: BrainEntry, baseUrl: string): string[] {
+  return attachmentUses(body, entry, baseUrl).map((u) => u.id);
 }
 
 type AttachmentMeta = { id?: string; entry_id?: string | null; media_type?: string };
@@ -426,11 +515,31 @@ async function downloadImage(opts: FetchOptions, ref: AttachmentRef): Promise<{ 
   return { file: `${ref.id}${ext}`, bytes: new Uint8Array(await res.arrayBuffer()) };
 }
 
-function rewriteImages(body: string, files: Map<string, string>, prefix: string): string {
-  return body.replace(IMAGE_REF, (...m: (string | undefined)[]) => {
-    const id = (m[2] ?? m[5]) as string;
-    return `![${m[1]}](${prefix}${files.get(id)}${m[7] ?? ''})`;
-  });
+const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * Points every attachment image (inline or via a definition) at its downloaded file. Only the destination is
+ * replaced, located from the node's source range (never alt text or title); then the result is parsed again and
+ * must hold no attachment URL at all, so nothing unrewritten can reach the site.
+ */
+function rewriteImages(body: string, files: Map<string, string>, prefix: string, entry: BrainEntry, baseUrl: string): string {
+  const edits: { start: number; end: number; text: string }[] = [];
+  for (const { node, id } of attachmentUses(body, entry, baseUrl)) {
+    const start = node.position?.start.offset;
+    const end = node.position?.end.offset;
+    const file = files.get(id);
+    if (start === undefined || end === undefined || !file) {
+      throw new ExportDataError(entry.id, `cannot place attachment ${id}`);
+    }
+    // The destination follows `(`, `<` or whitespace and ends at `>`, whitespace or `)`; alt text and titles don't.
+    const m = body.slice(start, end).match(new RegExp(`(?<=[(<\\s])${escapeRegExp(String(node.url))}(?=[>\\s)]|$)`));
+    if (!m || m.index === undefined) throw new ExportDataError(entry.id, `cannot rewrite attachment ${id} (unusual syntax)`);
+    edits.push({ start: start + m.index, end: start + m.index + m[0].length, text: `${prefix}${file}` });
+  }
+  let out = body;
+  for (const e of edits.sort((a, b) => b.start - a.start)) out = out.slice(0, e.start) + e.text + out.slice(e.end);
+  if (attachmentUses(out, entry, baseUrl).length > 0) throw new ExportDataError(entry.id, 'an attachment URL survived rewriting');
+  return out;
 }
 
 /** Body + metadata above this size fail the export (keeps lint and render cost bounded). */
@@ -576,6 +685,9 @@ function planPost(entry: BrainEntry, kind: 'post' | 'wiki'): PostPlan {
   }
   const path = meta.path ?? (section === 'posts' ? slugify(entry.title) : `${section}/${slugify(entry.title)}`);
   if (kind === 'wiki' && !path.startsWith('wiki/')) throw new ExportDataError(entry.id, 'a site-wiki path must start with wiki/');
+  if (kind === 'post' && (section === 'wiki' || path.startsWith('wiki/'))) {
+    throw new ExportDataError(entry.id, 'only Brain project wiki (site-wiki) entries may use section wiki or a wiki/ path');
+  }
   const file = `${POSTS_DIR}/${path}.md`;
   if (KEEP_POSTS.has(file)) throw new ExportDataError(entry.id, `path ${path} is reserved`);
 
@@ -602,24 +714,48 @@ function planPost(entry: BrainEntry, kind: 'post' | 'wiki'): PostPlan {
   return { entry, kind, file, explicit: meta.path !== undefined, front, body };
 }
 
-/** Explicit paths must be unique (they are URLs); a defaulted path that collides gets a stable `-<id>` suffix. */
-function assignPostFiles(plans: PostPlan[]): PostPlan[] {
+/**
+ * Collision-free names. Pass 1: reserved names (explicit post paths) must be unique. Pass 2: natural names (from
+ * titles), in id order, first claim wins. Pass 3: the losers get `<name>-<id>`, which must not equal ANY other name,
+ * natural or suffixed, whatever the id order; otherwise the export fails (nothing is ever overwritten).
+ */
+function assignNames<T extends { entry: BrainEntry }>(
+  items: T[],
+  name: (t: T) => string,
+  reserved: (t: T) => boolean,
+  what: string,
+): Map<T, string> {
   const owner = new Map<string, string>();
-  for (const p of plans.filter((x) => x.explicit)) {
-    const prev = owner.get(p.file);
-    if (prev) throw new ExportDataError(p.entry.id, `path ${p.file.slice(POSTS_DIR.length + 1, -3)} is also used by entry ${prev}`);
-    owner.set(p.file, p.entry.id);
+  const out = new Map<T, string>();
+  for (const t of items.filter(reserved)) {
+    const prev = owner.get(name(t));
+    if (prev) throw new ExportDataError(t.entry.id, `${what} ${name(t)} is also used by entry ${prev}`);
+    owner.set(name(t), t.entry.id);
+    out.set(t, name(t));
   }
-  for (const p of plans.filter((x) => !x.explicit)) {
-    if (owner.has(p.file)) {
-      p.file = `${p.file.slice(0, -3)}-${slugify(p.entry.id)}.md`;
-      const prev = owner.get(p.file);
-      if (prev) {
-        throw new ExportDataError(p.entry.id, `suffixed path ${p.file.slice(POSTS_DIR.length + 1, -3)} is also used by entry ${prev}`);
-      }
+  const losers: T[] = [];
+  for (const t of items.filter((x) => !reserved(x))) {
+    if (owner.has(name(t))) losers.push(t);
+    else {
+      owner.set(name(t), t.entry.id);
+      out.set(t, name(t));
     }
-    owner.set(p.file, p.entry.id);
   }
+  for (const t of losers) {
+    const suffixed = `${name(t)}-${slugify(t.entry.id)}`;
+    const prev = owner.get(suffixed);
+    if (prev) throw new ExportDataError(t.entry.id, `suffixed ${what} ${suffixed} is also used by entry ${prev}`);
+    owner.set(suffixed, t.entry.id);
+    out.set(t, suffixed);
+  }
+  return out;
+}
+
+/** Explicit paths must be unique (they are URLs); a defaulted path that collides gets a `-<id>` suffix. */
+function assignPostFiles(plans: PostPlan[]): PostPlan[] {
+  const stem = (p: PostPlan) => p.file.slice(POSTS_DIR.length + 1, -3);
+  const names = assignNames(plans, stem, (p) => p.explicit, 'path');
+  for (const p of plans) p.file = `${POSTS_DIR}/${names.get(p)}.md`;
   return plans;
 }
 
@@ -628,8 +764,7 @@ type LogPlan = { entry: BrainEntry; file: string; front: string[]; body: string 
 const PROJECT_TAG = /^project:(.+)$/;
 
 function planLogs(entries: BrainEntry[], cardSlugs: Set<string>): LogPlan[] {
-  const taken = new Set<string>();
-  return entries.map((entry) => {
+  const plans = entries.map((entry) => {
     const projects = entry.tags.map((t) => t.match(PROJECT_TAG)?.[1]).filter((t): t is string => !!t);
     if (projects.length !== 1) {
       throw new ExportDataError(entry.id, `a site-log needs exactly one project:<slug> tag (found ${projects.length})`);
@@ -640,9 +775,7 @@ function planLogs(entries: BrainEntry[], cardSlugs: Set<string>): LogPlan[] {
     }
     const meta = readSiteMeta(entry);
     const date = meta.date ?? creationDay(entry);
-    let name = `${date}-${slugify(entry.title)}`;
-    if (taken.has(name)) name = `${name}-${slugify(entry.id)}`;
-    taken.add(name);
+    const name = `${date}-${slugify(entry.title)}`;
     const body = tidy(dropLeadingTitle(entry.content.replace(/\r\n?/g, '\n').split('\n')));
     const front = [
       `title: ${q(displayTitle(entry.title))}`,
@@ -651,8 +784,10 @@ function planLogs(entries: BrainEntry[], cardSlugs: Set<string>): LogPlan[] {
       `summary: ${q(meta.summary ?? parseBody(body).summary)}`,
       `brainId: ${q(entry.id)}`,
     ];
-    return { entry, file: `${LOGS_DIR}/${name}.md`, front, body };
+    return { entry, name, file: '', front, body };
   });
+  const names = assignNames(plans, (p) => p.name, () => false, 'log name');
+  return plans.map(({ name: _n, ...p }) => ({ ...p, file: `${LOGS_DIR}/${names.get(plans.find((x) => x.entry === p.entry)!)}.md` }));
 }
 
 // ─── Orchestration ──────────────────────────────────────────────────────────
@@ -752,14 +887,10 @@ export async function runExport(opts: ExportOptions): Promise<ExportResult> {
   const findings = exported.flatMap(lintEntry);
   if (findings.length > 0) throw new ExportLintError(findings);
 
-  // Slugs: in id order, first claim wins; later collisions get a stable `-<id>` suffix.
-  const taken = new Set<string>();
-  const cards = projectEntries.map((entry) => {
-    let slug = slugify(entry.title);
-    if (taken.has(slug)) slug = `${slug}-${slugify(entry.id)}`;
-    taken.add(slug);
-    return { entry, slug, parsed: parseBody(entry.content) };
-  });
+  // Slugs: in id order, first claim wins; later collisions get `-<id>`, which must not collide with anything.
+  const cardItems = projectEntries.map((entry) => ({ entry }));
+  const cardNames = assignNames(cardItems, (c) => slugify(c.entry.title), () => false, 'card slug');
+  const cards = cardItems.map((c) => ({ entry: c.entry, slug: cardNames.get(c)!, parsed: parseBody(c.entry.content) }));
   const nowText = nowEntry ? nowBody(nowEntry) : '';
   const posts = assignPostFiles([
     ...postEntries.map((e) => planPost(e, 'post')),
@@ -784,15 +915,15 @@ export async function runExport(opts: ExportOptions): Promise<ExportResult> {
 
   const planned = new Map<string, string | Uint8Array>();
   for (const { entry, slug, parsed } of cards) {
-    const body = rewriteImages(parsed.body, imageFiles, '../../assets/brain/');
+    const body = rewriteImages(parsed.body, imageFiles, '../../assets/brain/', entry, opts.baseUrl);
     planned.set(`${PROJECTS_DIR}/${slug}.md`, renderProject(entry, mapStatus(entry.status)!, parsed, body));
   }
   if (nowEntry) {
-    const body = rewriteImages(nowText, imageFiles, '../assets/brain/');
+    const body = rewriteImages(nowText, imageFiles, '../assets/brain/', nowEntry, opts.baseUrl);
     planned.set(NOW_FILE, withBody([`updated: ${isoDay(nowEntry.modified, nowEntry.id)}`], body));
   }
   for (const p of [...posts, ...logs]) {
-    planned.set(p.file, withBody(p.front, rewriteImages(p.body, imageFiles, assetPrefix(p.file))));
+    planned.set(p.file, withBody(p.front, rewriteImages(p.body, imageFiles, assetPrefix(p.file), p.entry, opts.baseUrl)));
   }
   for (const img of images.values()) planned.set(`${ASSETS_DIR}/${img.file}`, img.bytes);
 

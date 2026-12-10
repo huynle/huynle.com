@@ -294,6 +294,20 @@ describe('hardening: raw HTML in bodies (fail closed)', () => {
     ['<a href="JavaScript:alert(1)">x</a>'],
     ['<img src="x.png" onerror="alert(1)">'],
     ['<div\n  onmouseover=go()>hi</div>'],
+    // Bypasses found by the second verify: all must be caught on the parsed Markdown, not by regexes.
+    ['<meta http-equiv="refresh" content="0;url=https://evil.example">'],
+    ['Text\n    ```\n<script src="https://evil.example/x.js"></script>\n<iframe src="https://evil.example"></iframe>'],
+    ['x <img src="a>b" onerror="alert(1)"> y'],
+    ['[x][r]\n\n[r]: jav&#x61;script:alert(1)'],
+    ['[y](<java\tscript:alert(1)>)'],
+    ['<a href="java&#9;script:alert(1)">z</a>'],
+    ['<svg onload="alert(1)"><circle r="1"/></svg>'],
+    ['<form action="https://evil.example"><input name="q"></form>'],
+    ['<base href="https://evil.example/">'],
+    ['<link rel="stylesheet" href="https://evil.example/x.css">'],
+    ['<math><mi>x</mi></math>'],
+    ['[a](data:text/html,x)'],
+    ['<img src="data:image/svg+xml,x">'],
   ])('rejects %s', async (html) => {
     const err = await run([post({ body: `Intro.\n\n${html}\n` })]).catch((e) => e);
     expect(err).toBeInstanceOf(ExportLintError);
@@ -308,9 +322,12 @@ describe('hardening: raw HTML in bodies (fail closed)', () => {
       'Use `<script>` tags and `onclick=` handlers sparingly; the javascript: scheme is bad.',
       '```html',
       '<script>console.log(1)</script><style>a{}</style><p onclick="x()">',
+      '    ```',
+      '<iframe src="https://x.example"></iframe> still inside the fence',
       '```',
+      '    <script>indented code</script>',
       'The style of this toolhead, a online= flag, data-on="x".',
-    ].join('\n');
+    ].join('\n\n'); // blank lines: a line right under raw HTML would belong to the HTML block (real markup)
     const e = { id: 'ok000001', title: 'Ok', status: 'active', content: body, modified: '', tags: [] } as BrainEntry;
     expect(lintEntry(e)).toEqual([]);
   });
@@ -405,5 +422,92 @@ describe('hardening: re-check what the server returned', () => {
     const card = { id: 'card0001', title: 'Project: Bench Scope', body: 'S.\n', tags: ['public', 'site-project'], project: 'electronics' };
     const log = { id: 'log00009', title: 'Up', tags: ['public', 'site-log', 'project:bench-scope'], body: 'Hi.\n', project: 'electronics' };
     await expect(run([card, log])).resolves.toMatchObject({ logs: 1 });
+  });
+});
+
+describe('hardening round 3: linear-time lint on pathological Markdown', () => {
+  it.each([
+    ['backticks', '`'.repeat(256 * 1024)],
+    ['tildes', '~'.repeat(256 * 1024)],
+    ['newlines', '\n'.repeat(256 * 1024)],
+    ['[ lines', '[\n'.repeat(128 * 1024)],
+    ['fence lines', '```\n'.repeat(64 * 1024)],
+    ['link defs', '[a]: <'.repeat(40 * 1024)],
+  ])('%s (256 KiB) lints in under a second', (_name, content) => {
+    const t0 = performance.now();
+    lintEntry({ id: 'perf0001', title: 't', status: 'active', content, modified: '', tags: [] });
+    expect(performance.now() - t0).toBeLessThan(1000);
+  });
+});
+
+describe('hardening round 3: suffixed names of cards and logs never collide', () => {
+  const card = (id: string, title: string): Entry => ({ id, title: `Project: ${title}`, body: 'S.\n', tags: ['public', 'site-project'], project: 'x' });
+  const log = (id: string, title: string): Entry => ({
+    id, title, body: 'Hi.\n', tags: ['public', 'site-log', 'project:foo'], created: '2026-12-01T09:00:00Z', project: 'x',
+  });
+
+  it.each([
+    ['ids in this order', ['aaaa0001', 'cccc0003', 'bbbb']],
+    ['ids in the other order', ['aaaa0001', 'bbbb0002', 'bbbb']],
+  ])('fails for cards Foo / Foo bbbb / Foo(id bbbb) — %s', async (_n, [a, b, c]) => {
+    await mkdir(join(root, 'src/content/projects'), { recursive: true });
+    await writeFile(join(root, 'src/content/projects/keep.md'), 'x');
+    const err = await run([card(a, 'Foo'), card(b, 'Foo bbbb'), card(c, 'Foo')]).catch((e) => e);
+    expect(String(err)).toMatch(/foo-bbbb/);
+    expect(await readdir(join(root, 'src/content/projects'))).toEqual(['keep.md']);
+  });
+
+  it('fails for logs Foo / Foo bbbb / Foo(id bbbb) on the same day', async () => {
+    await mkdir(join(root, 'src/content/logs'), { recursive: true });
+    await writeFile(join(root, 'src/content/logs/keep.md'), 'x');
+    const err = await run([card('card0001', 'Foo'), log('aaaa0001', 'Foo'), log('cccc0003', 'Foo bbbb'), log('bbbb', 'Foo')]).catch((e) => e);
+    expect(String(err)).toMatch(/2026-12-01-foo-bbbb/);
+    expect(await readdir(join(root, 'src/content/logs'))).toEqual(['keep.md']);
+  });
+});
+
+describe('hardening round 3: reference-style attachment images', () => {
+  it('downloads and rewrites ![a][r] + [r]: attachment:<id>, leaving no attachment: URL', async () => {
+    const e = post({ id: 'ref00001', body: 'Look:\n\n![A photo][r]\n\n[r]: attachment:att00001 "Cap"\n' });
+    await run([e], { attachments: [{ id: 'att00001', entry_id: 'ref00001', media_type: 'image/png', bytes: PNG }] });
+    const text = await read('src/content/posts/probe.md');
+    expect(text).toContain('![A photo][r]');
+    expect(text).toContain('[r]: ../../assets/brain/att00001.png "Cap"');
+    expect(text).not.toContain('attachment:');
+    expect(existsSync(join(root, 'src/assets/brain/att00001.png'))).toBe(true);
+  });
+
+  it('rewrites only the URL, not the same text in alt or title', async () => {
+    const e = post({ id: 'ref00002', body: '![attachment:att00001](attachment:att00001 "attachment:att00001")\n' });
+    await run([e], { attachments: [{ id: 'att00001', entry_id: 'ref00002', media_type: 'image/png', bytes: PNG }] });
+    expect(await read('src/content/posts/probe.md')).toContain(
+      '![attachment:att00001](../../assets/brain/att00001.png "attachment:att00001")',
+    );
+  });
+
+  it.each([
+    ['a link to an attachment', '[doc](attachment:att00001)\n'],
+    ['a link reference to an attachment definition', '[doc][r]\n\n[r]: attachment:att00001\n'],
+    ['a raw <img> with an attachment: src', '<img src="attachment:att00001">\n'],
+  ])('fails on %s', async (_n, body) => {
+    const e = post({ id: 'ref00003', body });
+    await expect(
+      run([e], { attachments: [{ id: 'att00001', entry_id: 'ref00003', media_type: 'image/png', bytes: PNG }] }),
+    ).rejects.toThrow(/ref00003/);
+    expect(untouched()).toBe(true);
+  });
+
+  it('ignores attachment: text inside code (no download, code kept verbatim)', async () => {
+    const body = 'Write `![x](attachment:zzz)` in Brain.\n\n```md\n![y](attachment:yyy)\n```\n';
+    await run([post({ id: 'ref00004', body })]);
+    expect(await read('src/content/posts/probe.md')).toContain(body.trimEnd());
+    expect(existsSync(join(root, 'src/assets/brain'))).toBe(false);
+  });
+});
+
+describe('hardening round 3: only wiki entries may be wiki pages', () => {
+  it.each([[{ section: 'wiki' }], [{ path: 'wiki/sneaky' }]])('a writing post with %o fails', async (site) => {
+    await expect(run([post({ id: 'wik00001', metadata: { site } })])).rejects.toThrow(/wik00001.*wiki/);
+    expect(untouched()).toBe(true);
   });
 });
