@@ -1,7 +1,8 @@
 ---
 title: "Hello, new site"
 date: 2026-10-20
-summary: "huynle.com has been rebuilt from scratch: a small static site for what I'm doing now, what I'm building, and occasional writing."
+lastmod: 2026-12-10
+summary: "huynle.com has been rebuilt from scratch: a small static site, built from my notes system, for what I'm doing now, what I'm building, progress logs and occasional writing."
 tags: ["meta","site"]
 brainId: "q2jyltl0"
 ---
@@ -13,18 +14,24 @@ The new version is deliberately small:
 
 - **Now** is a short snapshot of what I'm focused on.
 - **Projects** lists the hardware and software I'm building, with a status for each.
-- **Writing** is where longer notes end up.
+- **Log** is a running list of short progress updates as those projects move along.
+- **Posts** and the **Wiki** are where longer writing and reference notes end up.
 
 ## How it works
 
-It's a static [Astro](https://astro.build) site. Posts are Markdown files in the site's repository, and merging a
-pull request publishes them. The Now and Projects sections come from my own notes system, but only from entries I
-explicitly mark as public, and only after I review the generated pull request.
+Everything you read here (posts, wiki pages, project cards, progress updates and this page) lives in my own notes
+system, Brain, which my AI agents and I share. Brain is the source of truth; the site is a static
+[Astro](https://astro.build) build of the entries I explicitly mark as public.
+
+Once an hour, a job exports those public entries, runs a safety check that refuses anything that looks private
+(addresses, hostnames, credentials), rebuilds the site and runs the full test suite. If only content changed and every
+check passes, it publishes on its own; anything else waits for my review.
 
 ```sh
-npm run build   # static HTML in dist/
+npm run brain:export   # public Brain entries -> Markdown
+npm run build          # static HTML in dist/
 ```
 
-> Fewer moving parts, a review step before anything goes public, and one revert to roll back.
+> Write where I already work, publish only what I mark public, and keep one revert to roll back.
 
 More soon.
