@@ -183,3 +183,18 @@ describe('logs of retired cards are skipped with a warning', () => {
     expect(existsSync(join(root, 'src/content/projects/old.md'))).toBe(false);
   });
 });
+
+describe('only real cards count as retired', () => {
+  it('a non-public site-project note not titled "Project: …" does not turn a missing card into a skip', async () => {
+    // Real Brain data: o1jzpgao is a status note in site-operations tagged site-project but not public.
+    const note: Entry = { id: 'n1', project: 'electronics', title: '2026-10-23: cards written', tags: ['site-project', 'summary'] };
+    const err = await run([note, card('c2', 'hindsight', 'Hindsight'), log('l1', 'electronics', 'Up')]).catch((e) => e);
+    expect(String(err)).toMatch(/l1.*electronics/);
+  });
+
+  it('a retired entry with a pinned slug counts even without the "Project:" title', async () => {
+    const retired: Entry = { id: 'r1', project: 'electronics', title: 'Bench Scope', tags: ['site-project'], metadata: { site: { slug: 'bench-scope' } } };
+    const result = await run([retired, card('c2', 'hindsight', 'Hindsight'), log('l1', 'electronics', 'Up')]);
+    expect(result.warnings).toHaveLength(1);
+  });
+});

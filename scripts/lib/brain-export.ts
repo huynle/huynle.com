@@ -828,7 +828,8 @@ type CardRef = { slug: string; project?: string };
  *   has → skip with a warning; a slug no card has → fail (typo).
  * - no tag: the single exported card in the log's own Brain project; two or more → fail; none, but a retired card
  *   lives there → skip with a warning; no card at all → fail.
- * "Retired" = a site-project entry that is not exported (archived/cancelled/superseded, or no `public` tag).
+ * "Retired" = a site-project entry titled `Project: …` (or with a pinned slug) that is not exported
+ * (archived/cancelled/superseded, or no `public` tag).
  */
 function planLogs(entries: BrainEntry[], cards: CardRef[], retired: CardRef[]): { plans: LogPlan[]; warnings: string[] } {
   const warnings: string[] = [];
@@ -881,6 +882,11 @@ function planLogs(entries: BrainEntry[], cards: CardRef[], retired: CardRef[]): 
     plans: plans.map(({ name: _n, ...p }) => ({ ...p, file: `${LOGS_DIR}/${names.get(plans.find((x) => x.entry === p.entry)!)}.md` })),
     warnings,
   };
+}
+
+function hasPinnedSlug(entry: BrainEntry): boolean {
+  const site = entry.metadata?.site as Record<string, unknown> | undefined;
+  return !!site && typeof site === 'object' && typeof site.slug === 'string' && CARD_SLUG.test(site.slug);
 }
 
 /** A card's slug as far as logs are concerned: its pinned slug if valid, else from its title (never throws). */
@@ -974,7 +980,11 @@ export async function runExport(opts: ExportOptions): Promise<ExportResult> {
   );
   const logEntries = published(await fetchAllEntries(opts, LOG_TAGS));
   const exportedCardIds = new Set(projectEntries.map((e) => e.id));
-  const retiredCards = uniqueById(await fetchAllEntries(opts, ANY_CARD_TAGS)).filter((e) => !exportedCardIds.has(e.id));
+  // Retired cards: site-project entries that are not exported AND look like cards (title `Project: …` or a pinned
+  // slug), so a stray note tagged site-project can't turn a typo into a silent skip.
+  const retiredCards = uniqueById(await fetchAllEntries(opts, ANY_CARD_TAGS)).filter(
+    (e) => !exportedCardIds.has(e.id) && (PROJECT_PREFIX.test(e.title) || hasPinnedSlug(e)),
+  );
 
   // Posts come only from Brain project `writing`, wiki pages only from `wiki`; logs from any project.
   for (const e of postEntries) if (e.project_id !== POST_PROJECT) {
