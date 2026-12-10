@@ -1,18 +1,25 @@
 name: Brain sync
 
-# Exports Brain entries tagged `public,site-project` / `public,site-now` into src/content and opens (or updates) one
-# reviewable PR from the `brain-sync` branch. No diff → no PR (an open sync PR that became empty is closed).
-# The export fails closed: a safety-lint finding fails this job before any file is written, so no PR is created.
+# Exports every public Brain entry the site shows (`public` + site-project / site-now / site-post / site-wiki /
+# site-log) into the generated content paths and opens (or updates) one PR from the `brain-sync` branch.
+# No diff → no PR (an open sync PR that became empty is closed).
+# The export fails closed: a safety-lint finding or invalid metadata fails this job before any file is written.
+#
+# Auto-merge: when the PR touches ONLY generated paths (GENERATED below) and both the in-job validation and the
+# dispatched ci.yml run (incl. the Docker build and smoke test) pass on its head commit, the job merges it (squash)
+# and then dispatches release.yml on main. Merges/pushes made with GITHUB_TOKEN do not trigger `push` workflows, so
+# the explicit dispatch is what releases the merge (workflow_dispatch is exempt from that rule). Anything else, or a
+# failed/timed-out CI run, leaves the PR open for review.
 
 on:
   schedule:
-    - cron: '0 9 * * *' # nightly, 09:00 UTC
+    - cron: '17 * * * *' # hourly, at :17
   workflow_dispatch:
 
 permissions:
-  contents: write # push the brain-sync branch
-  pull-requests: write # open / update / close the sync PR
-  actions: write # dispatch ci.yml on brain-sync (GITHUB_TOKEN pushes don't trigger workflows)
+  contents: write # push the brain-sync branch, merge the sync PR
+  pull-requests: write # open / update / close / merge the sync PR
+  actions: write # dispatch ci.yml on brain-sync and release.yml on main
 
 concurrency:
   group: brain-sync
@@ -20,13 +27,26 @@ concurrency:
 
 env:
   SYNC_BRANCH: brain-sync
-  PR_TITLE: 'Brain sync: projects & now'
+  PR_TITLE: 'Brain sync: site content'
+  # Paths the exporter owns. A sync PR auto-merges only if every changed file matches one of these.
+  GENERATED: |
+    ^src/content/projects/[^/]+\.md$
+    ^src/content/now\.md$
+    ^src/content/logs/[^/]+\.md$
+    ^src/content/posts/.+\.mdx?$
+    ^src/assets/brain/[^/]+$
+  NOT_GENERATED: |
+    ^src/content/posts/draft-example\.md$
 
 jobs:
   sync:
     name: Export Brain → PR
     runs-on: [self-hosted, amos]
     timeout-minutes: 20
+    outputs:
+      pr: ${{ steps.pr.outputs.number }}
+      head: ${{ steps.push.outputs.head }}
+      pushed: ${{ steps.push.outputs.pushed }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.2.2
         with:
@@ -37,7 +57,7 @@ jobs:
           cache: npm
       - run: npm ci --no-audit --no-fund
 
-      - name: Export from Brain (fails closed on the safety lint)
+      - name: Export from Brain (fails closed on the safety lint and invalid metadata)
         env:
           BRAIN_URL: ${{ secrets.BRAIN_URL }}
           BRAIN_TOKEN: ${{ secrets.BRAIN_TOKEN }}
@@ -47,8 +67,7 @@ jobs:
         id: diff
         run: |
           set -euo pipefail
-          paths="src/content"; [ -d src/assets ] && paths="$paths src/assets"
-          git add -A -- $paths
+          git add -A -- src/content src/assets
           if git diff --cached --quiet; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
             echo "No changes from Brain."
@@ -75,33 +94,38 @@ jobs:
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git checkout -B "$SYNC_BRANCH"
-          git commit -q -m "🤖 chore: Brain sync (projects & now)"
+          git commit -q -m "🤖 chore: Brain sync (site content)"
           {
             echo 'stat<<EOF'
             git diff --stat HEAD~1 HEAD
             echo 'EOF'
           } >> "$GITHUB_OUTPUT"
-          # Skip the push when the open sync branch already has exactly this content (avoids nightly PR churn).
+          # Skip the push when the open sync branch already has exactly this content (avoids hourly PR churn).
           if git fetch -q origin "$SYNC_BRANCH" 2>/dev/null && \
              [ "$(git rev-parse 'HEAD^{tree}')" = "$(git rev-parse 'FETCH_HEAD^{tree}')" ]; then
             echo "pushed=false" >> "$GITHUB_OUTPUT"
+            echo "head=$(git rev-parse FETCH_HEAD)" >> "$GITHUB_OUTPUT"
             echo "brain-sync already up to date."
           else
             git push -q --force origin "HEAD:refs/heads/$SYNC_BRANCH"
             echo "pushed=true" >> "$GITHUB_OUTPUT"
+            echo "head=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Open, update, or close the sync PR
+        id: pr
         uses: actions/github-script@60a0d83039c74a4aee543508d2ffcb1c3799cdea # v7.0.1
         env:
           CHANGED: ${{ steps.diff.outputs.changed }}
           PUSHED: ${{ steps.push.outputs.pushed }}
           STAT: ${{ steps.push.outputs.stat }}
+          HEAD_SHA: ${{ steps.push.outputs.head }}
         with:
           script: |
             const { owner, repo } = context.repo;
             const branch = process.env.SYNC_BRANCH;
             const runUrl = `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`;
+
             const [open] = await github.paginate(github.rest.pulls.list, {
               owner, repo, state: 'open', head: `${owner}:${branch}`, base: 'main',
             });
@@ -120,31 +144,98 @@ jobs:
             }
 
             const body = [
-              'Generated by the **Brain sync** workflow from Brain entries tagged `public,site-project` / `public,site-now`.',
+              'Generated by the **Brain sync** workflow from public Brain entries (`site-project`, `site-now`, `site-post`, `site-wiki`, `site-log`).',
               '',
               `- Run: ${runUrl}`,
               '- Validated in the sync job: `npm test`, `npm run check`, `npm run build`, `npm run verify:dist`, `npm run check:links`.',
-              '- Pushes made with `GITHUB_TOKEN` do not trigger workflows, so the sync job dispatches `ci.yml` on this branch;',
-              '  its checks (including the Docker build) appear on the head commit.',
-              '- Review that every card reads as public-facing. To drop a card, remove the `public` tag in Brain and re-run the sync.',
+              '- The `automerge` job dispatches `ci.yml` on this branch (GITHUB_TOKEN pushes do not trigger workflows).',
+              '- **Auto-merge:** if every changed file is a generated path and `ci.yml` passes on the head commit, the job',
+              '  squash-merges this PR and dispatches `release.yml` on `main`. Otherwise it stays open for review.',
+              '- To unpublish something, remove the `public` tag in Brain and re-run the sync.',
               '',
               '```',
               (process.env.STAT || '').trim(),
               '```',
             ].join('\n');
 
-            let number;
+            let pr;
             if (open) {
-              await github.rest.pulls.update({ owner, repo, pull_number: open.number, title: process.env.PR_TITLE, body });
-              number = open.number;
+              pr = (await github.rest.pulls.update({ owner, repo, pull_number: open.number, title: process.env.PR_TITLE, body })).data;
             } else {
-              const { data } = await github.rest.pulls.create({
-                owner, repo, head: branch, base: 'main', title: process.env.PR_TITLE, body,
-              });
-              number = data.number;
+              pr = (await github.rest.pulls.create({ owner, repo, head: branch, base: 'main', title: process.env.PR_TITLE, body })).data;
             }
-            core.notice(`Sync PR: ${context.serverUrl}/${owner}/${repo}/pull/${number}`);
+            core.notice(`Sync PR: ${context.serverUrl}/${owner}/${repo}/pull/${pr.number} (head ${process.env.HEAD_SHA.slice(0, 7)})`);
+            core.setOutput('number', String(pr.number));
 
-            if (process.env.PUSHED === 'true') {
+  # Waits for CI on a GitHub-hosted runner so it doesn't hold one of the self-hosted runners ci.yml needs.
+  automerge:
+    name: Auto-merge generated-only sync PR, then release
+    needs: sync
+    if: needs.sync.outputs.pr != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Gate (generated paths only, ci.yml green), merge, dispatch release.yml
+        uses: actions/github-script@60a0d83039c74a4aee543508d2ffcb1c3799cdea # v7.0.1
+        env:
+          PR: ${{ needs.sync.outputs.pr }}
+          HEAD_SHA: ${{ needs.sync.outputs.head }}
+          PUSHED: ${{ needs.sync.outputs.pushed }}
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const branch = process.env.SYNC_BRANCH;
+            const number = Number(process.env.PR);
+            const headSha = process.env.HEAD_SHA;
+            const runUrl = `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`;
+            const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+            const patterns = (name) => process.env[name].split('\n').map((s) => s.trim()).filter(Boolean).map((s) => new RegExp(s));
+            const generated = patterns('GENERATED');
+            const notGenerated = patterns('NOT_GENERATED');
+            const isGenerated = (f) => generated.some((r) => r.test(f)) && !notGenerated.some((r) => r.test(f));
+
+            // ── Gate 1: only generated paths ──
+            const files = await github.paginate(github.rest.pulls.listFiles, { owner, repo, pull_number: number, per_page: 100 });
+            const outside = files.flatMap((f) => [f.filename, f.previous_filename].filter(Boolean)).filter((f) => !isGenerated(f));
+            if (outside.length > 0) {
+              if (process.env.PUSHED === 'true') {
+                await github.rest.issues.createComment({ owner, repo, issue_number: number,
+                  body: `Not auto-merging: this PR changes files outside the generated paths:\n\n${outside.map((f) => `- \`${f}\``).join('\n')}\n\n(${runUrl})` });
+              }
+              core.warning(`#${number} touches non-generated files; left open for review`);
+              return;
+            }
+
+            // ── Gate 2: ci.yml green on the head commit (dispatch it if this head has no run yet) ──
+            const ciRuns = async () => (await github.rest.actions.listWorkflowRuns({
+              owner, repo, workflow_id: 'ci.yml', branch, head_sha: headSha, per_page: 20,
+            })).data.workflow_runs;
+            if (process.env.PUSHED === 'true' || (await ciRuns()).length === 0) {
               await github.rest.actions.createWorkflowDispatch({ owner, repo, workflow_id: 'ci.yml', ref: branch });
             }
+            let run;
+            const deadline = Date.now() + 35 * 60 * 1000;
+            while (Date.now() < deadline) {
+              await sleep(20000);
+              run = (await ciRuns()).sort((a, b) => b.id - a.id)[0];
+              if (run && run.status === 'completed') break;
+            }
+            if (!run || run.status !== 'completed' || run.conclusion !== 'success') {
+              const state = run ? `${run.status}/${run.conclusion ?? 'pending'} (${run.html_url})` : 'no run found';
+              // Comment once per new head; hourly re-runs of an unchanged head only log a warning.
+              if (process.env.PUSHED === 'true') {
+                await github.rest.issues.createComment({ owner, repo, issue_number: number,
+                  body: `Not auto-merging: \`ci.yml\` on ${headSha.slice(0, 7)} is ${state}. (${runUrl})` });
+              }
+              core.warning(`#${number}: CI not green (${state}); left open`);
+              return;
+            }
+
+            // ── Merge (pinned to the validated head) and release ──
+            const merged = await github.rest.pulls.merge({
+              owner, repo, pull_number: number, sha: headSha, merge_method: 'squash',
+              commit_title: `🤖 chore: Brain sync (site content) (#${number})`,
+            });
+            await github.rest.git.deleteRef({ owner, repo, ref: `heads/${branch}` }).catch(() => {});
+            await github.rest.actions.createWorkflowDispatch({ owner, repo, workflow_id: 'release.yml', ref: 'main' });
+            core.notice(`Merged #${number} as ${merged.data.sha.slice(0, 7)} and dispatched release.yml on main`);
