@@ -1,14 +1,20 @@
 /**
- * Brain → site export: turns Brain entries tagged `public,site-project` / `public,site-now` into the generated
- * `src/content/projects/*.md`, `src/content/now.md` and `src/assets/brain/*` files.
+ * Brain → site export: turns public Brain entries into the generated site content:
+ *
+ * - `public,site-project` → `src/content/projects/*.md` (project cards)
+ * - `public,site-now`     → `src/content/now.md`
+ * - `public,site-post`    → `src/content/posts/<metadata.site.path>.md` (essays, project notes, travelogues)
+ * - `public,site-wiki`    → `src/content/posts/wiki/<slug>.md` (evergreen wiki pages)
+ * - `public,site-log` + `project:<card-slug>` → `src/content/logs/<date>-<slug>.md` (per-project progress log)
+ * - referenced image attachments → `src/assets/brain/*`
  *
  * Fail closed: every exported entry is linted for private addresses, internal hostnames, emails and secret-looking
  * strings BEFORE anything is downloaded or written. Output is deterministic so an unchanged Brain yields no diff.
  *
  * Erasable TypeScript only (runs under `node` type stripping and vitest).
  */
-import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { mkdir, readdir, readFile, rm, rmdir, writeFile } from 'node:fs/promises';
+import { dirname, join, posix } from 'node:path';
 import { scanText } from './scan.mjs';
 
 export type BrainEntry = {
@@ -19,6 +25,10 @@ export type BrainEntry = {
   modified: string;
   tags: string[];
   project_id?: string;
+  /** Creation time (ISO); posts and logs default their date to its UTC day. */
+  created?: string;
+  /** Free-form entry metadata; `metadata.site` carries post front matter (see SiteMeta). */
+  metadata?: Record<string, unknown>;
 };
 
 export type SiteStatus = 'active' | 'paused' | 'shipped';
@@ -34,13 +44,28 @@ export type FetchOptions = {
 };
 
 export type ExportOptions = FetchOptions & { root: string };
-export type ExportResult = { written: string[]; deleted: string[]; projects: number; now: boolean };
+export type ExportResult = {
+  written: string[];
+  deleted: string[];
+  projects: number;
+  now: boolean;
+  posts: number;
+  wiki: number;
+  logs: number;
+};
 
 export const PROJECT_TAGS = ['public', 'site-project'];
 export const NOW_TAGS = ['public', 'site-now'];
 export const PROJECTS_DIR = 'src/content/projects';
 export const NOW_FILE = 'src/content/now.md';
 export const ASSETS_DIR = 'src/assets/brain';
+export const POST_TAGS = ['public', 'site-post'];
+export const WIKI_TAGS = ['public', 'site-wiki'];
+export const LOG_TAGS = ['public', 'site-log'];
+export const POSTS_DIR = 'src/content/posts';
+export const LOGS_DIR = 'src/content/logs';
+/** Hand-written files inside POSTS_DIR the export never writes or deletes (the verify:dist draft fixture). */
+export const KEEP_POSTS = new Set([`${POSTS_DIR}/draft-example.md`]);
 
 /** Thrown when an exported entry trips a safety rule. Carries entry ids and rule names only, never the match. */
 export class ExportLintError extends Error {
@@ -52,6 +77,14 @@ export class ExportLintError extends Error {
     );
     this.name = 'ExportLintError';
     this.findings = findings;
+  }
+}
+
+/** Thrown when a public entry's metadata or tags can't be exported safely. Nothing is written. */
+export class ExportDataError extends Error {
+  constructor(id: string, message: string) {
+    super(`Brain export: entry ${id}: ${message}; nothing was written`);
+    this.name = 'ExportDataError';
   }
 }
 
@@ -70,6 +103,13 @@ const STATUS_MAP: Record<string, SiteStatus> = {
 /** Brain status → card status; `null` means "not exported" (archived, cancelled, superseded, unknown). */
 export function mapStatus(status: string): SiteStatus | null {
   return STATUS_MAP[status] ?? null;
+}
+
+/** Posts, wiki pages and logs are published only from these statuses (draft/pending/blocked stay private). */
+const PUBLISHED = new Set(['active', 'in_progress', 'completed', 'validated']);
+
+export function isPublishedStatus(status: string): boolean {
+  return PUBLISHED.has(status);
 }
 
 // ─── Titles and slugs ───────────────────────────────────────────────────────
@@ -189,7 +229,8 @@ const RULE_ORDER = [
 
 /** Lints title + content. Returns one finding per (entry, rule); the matched text is deliberately dropped. */
 export function lintEntry(entry: BrainEntry): Finding[] {
-  const text = `${entry.title}\n${entry.content}`;
+  const site = entry.metadata?.site;
+  const text = [entry.title, entry.content, ...(site === undefined ? [] : stringValues(site))].join('\n');
   const rules = new Set<string>(scanText(text).map((f) => f.rule));
   for (const { rule, pattern } of EXTRA_RULES) {
     if (new RegExp(pattern.source, pattern.flags).test(text)) rules.add(rule);
@@ -197,6 +238,14 @@ export function lintEntry(entry: BrainEntry): Finding[] {
   return [...rules]
     .sort((a, b) => RULE_ORDER.indexOf(a) - RULE_ORDER.indexOf(b))
     .map((rule) => ({ id: entry.id, rule }));
+}
+
+/** Every string inside a metadata value (rendered front matter is linted like the body). */
+function stringValues(value: unknown): string[] {
+  if (typeof value === 'string') return [value];
+  if (Array.isArray(value)) return value.flatMap(stringValues);
+  if (value && typeof value === 'object') return Object.values(value).flatMap(stringValues);
+  return [];
 }
 
 // ─── Brain API (v2) ─────────────────────────────────────────────────────────
@@ -215,6 +264,8 @@ type BrainV2Entry = BrainV2Summary & {
   content?: string;
   modified?: string;
   project_id?: string;
+  created_at?: string;
+  metadata?: Record<string, unknown> | null;
 };
 
 const apiBase = (baseUrl: string) => baseUrl.replace(/\/+$/, '') + '/api/v2';
@@ -236,6 +287,8 @@ function toBrainEntry(raw: BrainV2Entry): BrainEntry {
     modified: raw.updated_at ?? raw.modified ?? '',
     tags: raw.tags ?? [],
     project_id: raw.project ?? raw.project_id,
+    created: raw.created_at,
+    metadata: raw.metadata ?? undefined,
   };
 }
 
@@ -279,8 +332,9 @@ export async function fetchAllEntries(opts: FetchOptions, tags: string[]): Promi
 
 // ─── Attachments ────────────────────────────────────────────────────────────
 
+/** `![alt](attachment:<id>)` or a Brain attachment content URL, with an optional `"title"`. */
 const IMAGE_REF =
-  /!\[([^\]]*)\]\((?:attachment:([A-Za-z0-9_-]+)|https?:\/\/[^)\s]*\/api\/v[12]\/attachments\/([A-Za-z0-9_-]+)\/content([^)\s]*))\)/g;
+  /!\[([^\]]*)\]\((?:attachment:([A-Za-z0-9_-]+)|https?:\/\/[^)\s]*\/api\/v[12]\/attachments\/([A-Za-z0-9_-]+)\/content([^)\s]*))(\s+"[^"\n]*")?\)/g;
 
 const IMAGE_EXT: Record<string, string> = {
   'image/png': '.png',
@@ -311,9 +365,14 @@ async function downloadImage(opts: FetchOptions, ref: AttachmentRef): Promise<{ 
 }
 
 function rewriteImages(body: string, files: Map<string, string>, prefix: string): string {
-  return body.replace(IMAGE_REF, (_all, alt: string, a?: string, b?: string) => {
-    return `![${alt}](${prefix}${files.get((a ?? b) as string)})`;
+  return body.replace(IMAGE_REF, (_all, alt: string, a?: string, b?: string, _q?: string, title?: string) => {
+    return `![${alt}](${prefix}${files.get((a ?? b) as string)}${title ?? ''})`;
   });
+}
+
+/** Relative path from a generated markdown file to ASSETS_DIR, with a trailing slash. */
+function assetPrefix(file: string): string {
+  return posix.relative(posix.dirname(file), ASSETS_DIR) + '/';
 }
 
 // ─── Rendering ──────────────────────────────────────────────────────────────
@@ -348,6 +407,172 @@ function renderProject(entry: BrainEntry, status: SiteStatus, parsed: ReturnType
 
 const nowBody = (entry: BrainEntry) => tidy(dropLeadingTitle(entry.content.replace(/\r\n?/g, '\n').split('\n')));
 
+// ─── Posts, wiki pages and logs ─────────────────────────────────────────────
+
+export const SECTIONS = ['posts', 'projs', 'traveling', 'wiki'] as const;
+export type Section = (typeof SECTIONS)[number];
+
+/**
+ * `metadata.site` on a `site-post` / `site-wiki` entry: the post's front matter. Every field is optional.
+ *
+ * - `path`: the collection id and URL (`/posts/<path>/`), lowercase `a-z0-9_-` segments joined by `/`. Default:
+ *   `<slug-of-title>` for section `posts`, else `<section>/<slug-of-title>`. Wiki paths must start with `wiki/`.
+ * - `section`: `posts` (default) | `projs` | `traveling` | `wiki` (forced for `site-wiki`).
+ * - `date` / `lastmod`: `YYYY-MM-DD`. `date` defaults to the entry's creation day.
+ * - `summary`: defaults to the body's first paragraph.
+ * - `tags`, `projectTopics`, `workshopTopics`, `adventureTopics`, `categories`: string lists.
+ * - `archived`: boolean. `legacyPath`: the old Hugo URL (`/…`), kept for reference (nginx owns the redirects).
+ *
+ * `site-log` entries read only `date` and `summary`.
+ */
+export type SiteMeta = {
+  path?: string;
+  section?: Section;
+  date?: string;
+  lastmod?: string;
+  summary?: string;
+  tags?: string[];
+  projectTopics?: string[];
+  workshopTopics?: string[];
+  adventureTopics?: string[];
+  categories?: string[];
+  archived?: boolean;
+  legacyPath?: string;
+};
+
+const DAY = /^\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])$/;
+const SAFE_PATH = /^[a-z0-9][a-z0-9_-]*(?:\/[a-z0-9][a-z0-9_-]*)*$/;
+const LEGACY_PATH = /^\/[^\s"]*$/;
+const LIST_KEYS = ['tags', 'projectTopics', 'workshopTopics', 'adventureTopics', 'categories'] as const;
+
+/** Reads and validates `metadata.site`; anything malformed fails the whole export. */
+export function readSiteMeta(entry: BrainEntry): SiteMeta {
+  const site = entry.metadata?.site;
+  if (site === undefined || site === null) return {};
+  const fail = (msg: string) => new ExportDataError(entry.id, `metadata.site.${msg}`);
+  if (typeof site !== 'object' || Array.isArray(site)) throw new ExportDataError(entry.id, 'metadata.site must be an object');
+  const raw = site as Record<string, unknown>;
+  const out: SiteMeta = {};
+  const str = (key: keyof SiteMeta, pattern?: RegExp) => {
+    const v = raw[key];
+    if (v === undefined || v === null) return undefined;
+    if (typeof v !== 'string' || (pattern && !pattern.test(v))) throw fail(`${key} is invalid`);
+    return v;
+  };
+  out.path = str('path', SAFE_PATH);
+  const section = str('section');
+  if (section !== undefined && !(SECTIONS as readonly string[]).includes(section)) throw fail('section is invalid');
+  out.section = section as Section | undefined;
+  out.date = str('date', DAY);
+  out.lastmod = str('lastmod', DAY);
+  out.summary = str('summary');
+  out.legacyPath = str('legacyPath', LEGACY_PATH);
+  for (const key of LIST_KEYS) {
+    const v = raw[key];
+    if (v === undefined || v === null) continue;
+    if (!Array.isArray(v) || v.some((x) => typeof x !== 'string')) throw fail(`${key} must be a list of strings`);
+    out[key] = v as string[];
+  }
+  if (raw.archived !== undefined && raw.archived !== null) {
+    if (typeof raw.archived !== 'boolean') throw fail('archived must be true or false');
+    out.archived = raw.archived;
+  }
+  return out;
+}
+
+/** Body as written in Brain: line endings normalized, leading blank lines and trailing whitespace dropped. */
+const verbatim = (content: string) =>
+  content
+    .replace(/\r\n?/g, '\n')
+    .replace(/^(?:[ \t]*\n)+/, '')
+    .trimEnd();
+
+const creationDay = (entry: BrainEntry) => isoDay(entry.created || entry.modified, entry.id);
+
+type PostPlan = { entry: BrainEntry; kind: 'post' | 'wiki'; file: string; explicit: boolean; front: string[]; body: string };
+
+function planPost(entry: BrainEntry, kind: 'post' | 'wiki'): PostPlan {
+  const meta = readSiteMeta(entry);
+  let section: Section = meta.section ?? 'posts';
+  if (kind === 'wiki') {
+    if (meta.section && meta.section !== 'wiki') throw new ExportDataError(entry.id, 'a site-wiki page must be in section wiki');
+    section = 'wiki';
+  }
+  const path = meta.path ?? (section === 'posts' ? slugify(entry.title) : `${section}/${slugify(entry.title)}`);
+  if (kind === 'wiki' && !path.startsWith('wiki/')) throw new ExportDataError(entry.id, 'a site-wiki path must start with wiki/');
+  const file = `${POSTS_DIR}/${path}.md`;
+  if (KEEP_POSTS.has(file)) throw new ExportDataError(entry.id, `path ${path} is reserved`);
+
+  const body = verbatim(entry.content);
+  const list = (key: (typeof LIST_KEYS)[number]) => {
+    const v = meta[key] ?? [];
+    return v.length ? [`${key}: ${JSON.stringify(v)}`] : [];
+  };
+  const front = [
+    `title: ${q(entry.title)}`,
+    `date: ${meta.date ?? creationDay(entry)}`,
+    ...(meta.lastmod ? [`lastmod: ${meta.lastmod}`] : []),
+    `summary: ${q(meta.summary ?? parseBody(body).summary)}`,
+    ...(section !== 'posts' ? [`section: ${section}`] : []),
+    ...list('tags'),
+    ...list('projectTopics'),
+    ...list('workshopTopics'),
+    ...list('adventureTopics'),
+    ...list('categories'),
+    ...(meta.archived ? ['archived: true'] : []),
+    ...(meta.legacyPath ? [`legacyPath: ${q(meta.legacyPath)}`] : []),
+    `brainId: ${q(entry.id)}`,
+  ];
+  return { entry, kind, file, explicit: meta.path !== undefined, front, body };
+}
+
+/** Explicit paths must be unique (they are URLs); a defaulted path that collides gets a stable `-<id>` suffix. */
+function assignPostFiles(plans: PostPlan[]): PostPlan[] {
+  const owner = new Map<string, string>();
+  for (const p of plans.filter((x) => x.explicit)) {
+    const prev = owner.get(p.file);
+    if (prev) throw new ExportDataError(p.entry.id, `path ${p.file.slice(POSTS_DIR.length + 1, -3)} is also used by entry ${prev}`);
+    owner.set(p.file, p.entry.id);
+  }
+  for (const p of plans.filter((x) => !x.explicit)) {
+    if (owner.has(p.file)) p.file = `${p.file.slice(0, -3)}-${slugify(p.entry.id)}.md`;
+    owner.set(p.file, p.entry.id);
+  }
+  return plans;
+}
+
+type LogPlan = { entry: BrainEntry; file: string; front: string[]; body: string };
+
+const PROJECT_TAG = /^project:(.+)$/;
+
+function planLogs(entries: BrainEntry[], cardSlugs: Set<string>): LogPlan[] {
+  const taken = new Set<string>();
+  return entries.map((entry) => {
+    const projects = entry.tags.map((t) => t.match(PROJECT_TAG)?.[1]).filter((t): t is string => !!t);
+    if (projects.length !== 1) {
+      throw new ExportDataError(entry.id, `a site-log needs exactly one project:<slug> tag (found ${projects.length})`);
+    }
+    const project = projects[0];
+    if (!cardSlugs.has(project)) {
+      throw new ExportDataError(entry.id, `project:${project} has no public site-project card`);
+    }
+    const meta = readSiteMeta(entry);
+    const date = meta.date ?? creationDay(entry);
+    let name = `${date}-${slugify(entry.title)}`;
+    if (taken.has(name)) name = `${name}-${slugify(entry.id)}`;
+    taken.add(name);
+    const body = tidy(dropLeadingTitle(entry.content.replace(/\r\n?/g, '\n').split('\n')));
+    const front = [
+      `title: ${q(displayTitle(entry.title))}`,
+      `date: ${date}`,
+      `project: ${q(project)}`,
+      `summary: ${q(meta.summary ?? parseBody(body).summary)}`,
+      `brainId: ${q(entry.id)}`,
+    ];
+    return { entry, file: `${LOGS_DIR}/${name}.md`, front, body };
+  });
+}
+
 // ─── Orchestration ──────────────────────────────────────────────────────────
 
 const byId = (a: BrainEntry, b: BrainEntry) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
@@ -367,6 +592,41 @@ async function listFiles(dir: string): Promise<string[]> {
   }
 }
 
+/** Every file below `dir`, as paths relative to `root` (posix separators). */
+async function listTree(root: string, dir: string): Promise<string[]> {
+  let dirents;
+  try {
+    dirents = await readdir(join(root, dir), { withFileTypes: true });
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    throw err;
+  }
+  const out: string[] = [];
+  for (const d of dirents) {
+    const rel = `${dir}/${d.name}`;
+    if (d.isDirectory()) out.push(...(await listTree(root, rel)));
+    else if (d.isFile()) out.push(rel);
+  }
+  return out;
+}
+
+/** Removes empty directories below (not including) `dir`. */
+async function pruneEmptyDirs(abs: string): Promise<void> {
+  let dirents;
+  try {
+    dirents = await readdir(abs, { withFileTypes: true });
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return;
+    throw err;
+  }
+  for (const d of dirents) {
+    if (!d.isDirectory()) continue;
+    const sub = join(abs, d.name);
+    await pruneEmptyDirs(sub);
+    if ((await readdir(sub)).length === 0) await rmdir(sub);
+  }
+}
+
 async function sameContent(path: string, next: string | Uint8Array): Promise<boolean> {
   try {
     const cur = await readFile(path);
@@ -377,7 +637,12 @@ async function sameContent(path: string, next: string | Uint8Array): Promise<boo
   }
 }
 
-/** Fetch → lint (fail closed) → download referenced images → render → write changed files, delete stale ones. */
+const published = (entries: BrainEntry[]) => uniqueById(entries).filter((e) => isPublishedStatus(e.status));
+
+/**
+ * Fetch → lint (fail closed) → validate metadata, paths and log projects (fail closed) → download referenced
+ * images → render → write changed files, delete stale ones.
+ */
 export async function runExport(opts: ExportOptions): Promise<ExportResult> {
   const projectEntries = uniqueById(await fetchAllEntries(opts, PROJECT_TAGS)).filter(
     (e) => mapStatus(e.status) !== null,
@@ -386,8 +651,19 @@ export async function runExport(opts: ExportOptions): Promise<ExportResult> {
     uniqueById(await fetchAllEntries(opts, NOW_TAGS))
       .filter((e) => mapStatus(e.status) !== null)
       .sort((a, b) => Date.parse(b.modified) - Date.parse(a.modified) || byId(a, b))[0] ?? null;
+  const postEntries = published(await fetchAllEntries(opts, POST_TAGS));
+  const wikiEntries = published(await fetchAllEntries(opts, WIKI_TAGS)).filter(
+    (e) => !postEntries.some((p) => p.id === e.id),
+  );
+  const logEntries = published(await fetchAllEntries(opts, LOG_TAGS));
 
-  const findings = [...projectEntries, ...(nowEntry ? [nowEntry] : [])].flatMap(lintEntry);
+  const findings = [
+    ...projectEntries,
+    ...(nowEntry ? [nowEntry] : []),
+    ...postEntries,
+    ...wikiEntries,
+    ...logEntries,
+  ].flatMap(lintEntry);
   if (findings.length > 0) throw new ExportLintError(findings);
 
   // Slugs: in id order, first claim wins; later collisions get a stable `-<id>` suffix.
@@ -399,10 +675,16 @@ export async function runExport(opts: ExportOptions): Promise<ExportResult> {
     return { entry, slug, parsed: parseBody(entry.content) };
   });
   const nowText = nowEntry ? nowBody(nowEntry) : '';
+  const posts = assignPostFiles([
+    ...postEntries.map((e) => planPost(e, 'post')),
+    ...wikiEntries.map((e) => planPost(e, 'wiki')),
+  ]);
+  const logs = planLogs(logEntries, new Set(cards.map((c) => c.slug)));
 
   const refs = new Map<string, AttachmentRef>();
   for (const c of cards) for (const r of attachmentRefs(c.parsed.body, c.entry)) refs.set(r.id, r);
   if (nowEntry) for (const r of attachmentRefs(nowText, nowEntry)) refs.set(r.id, r);
+  for (const p of [...posts, ...logs]) for (const r of attachmentRefs(p.body, p.entry)) refs.set(r.id, r);
   const images = new Map<string, { file: string; bytes: Uint8Array }>();
   for (const id of [...refs.keys()].sort()) images.set(id, await downloadImage(opts, refs.get(id)!));
   const imageFiles = new Map([...images].map(([id, img]) => [id, img.file]));
@@ -416,11 +698,16 @@ export async function runExport(opts: ExportOptions): Promise<ExportResult> {
     const body = rewriteImages(nowText, imageFiles, '../assets/brain/');
     planned.set(NOW_FILE, withBody([`updated: ${isoDay(nowEntry.modified, nowEntry.id)}`], body));
   }
+  for (const p of [...posts, ...logs]) {
+    planned.set(p.file, withBody(p.front, rewriteImages(p.body, imageFiles, assetPrefix(p.file))));
+  }
   for (const img of images.values()) planned.set(`${ASSETS_DIR}/${img.file}`, img.bytes);
 
   const stale = [
     ...(await listFiles(join(opts.root, PROJECTS_DIR))).filter((f) => f.endsWith('.md')).map((f) => `${PROJECTS_DIR}/${f}`),
     ...(await listFiles(join(opts.root, ASSETS_DIR))).map((f) => `${ASSETS_DIR}/${f}`),
+    ...(await listTree(opts.root, POSTS_DIR)).filter((f) => /\.mdx?$/.test(f) && !KEEP_POSTS.has(f)),
+    ...(await listFiles(join(opts.root, LOGS_DIR))).filter((f) => f.endsWith('.md')).map((f) => `${LOGS_DIR}/${f}`),
   ]
     .filter((p) => !planned.has(p))
     .sort();
@@ -434,6 +721,15 @@ export async function runExport(opts: ExportOptions): Promise<ExportResult> {
     written.push(rel);
   }
   for (const rel of stale) await rm(join(opts.root, rel));
+  await pruneEmptyDirs(join(opts.root, POSTS_DIR));
 
-  return { written, deleted: stale, projects: cards.length, now: nowEntry !== null };
+  return {
+    written,
+    deleted: stale,
+    projects: cards.length,
+    now: nowEntry !== null,
+    posts: posts.filter((p) => p.kind === 'post').length,
+    wiki: posts.filter((p) => p.kind === 'wiki').length,
+    logs: logs.length,
+  };
 }

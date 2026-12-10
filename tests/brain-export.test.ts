@@ -101,6 +101,7 @@ async function standardRoutes(overrides: { projects?: BrainEntry[][]; now?: Brai
         const page = idx === 0 ? now : [];
         return { json: { items: page.map(toV2Summary), next_cursor: null } };
       }
+      return { json: { items: [], next_cursor: null } }; // site-post / site-wiki / site-log: none here
     }
     const entryMatch = url.pathname.match(/^\/api\/v2\/entries\/([^/]+)$/);
     if (entryMatch) {
