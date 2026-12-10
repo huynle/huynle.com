@@ -54,9 +54,13 @@ export type ExportResult = {
   posts: number;
   wiki: number;
   logs: number;
+  /** Logs skipped because their card is retired (not exported); reported, not fatal. */
+  warnings: string[];
 };
 
 export const PROJECT_TAGS = ['public', 'site-project'];
+/** Every card entry, public or not and any status: only their slug and Brain project are read (retired cards). */
+export const ANY_CARD_TAGS = ['site-project'];
 export const NOW_TAGS = ['public', 'site-now'];
 export const PROJECTS_DIR = 'src/content/projects';
 export const NOW_FILE = 'src/content/now.md';
@@ -667,7 +671,13 @@ export type SiteMeta = {
   categories?: string[];
   archived?: boolean;
   legacyPath?: string;
+  /** Cards only: pinned slug (file name + /projects/<slug>/ URL), so renaming the card keeps its URL. */
+  slug?: string;
 };
+
+/** A card slug: lowercase a-z0-9 words joined by single hyphens. */
+const CARD_SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const RESERVED_CARD_SLUGS = new Set(['index']);
 
 const DAY = /^\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])$/;
 const SAFE_PATH = /^[a-z0-9][a-z0-9_-]*(?:\/[a-z0-9][a-z0-9_-]*)*$/;
@@ -689,6 +699,8 @@ export function readSiteMeta(entry: BrainEntry): SiteMeta {
     return v;
   };
   out.path = str('path', SAFE_PATH);
+  out.slug = str('slug', CARD_SLUG);
+  if (out.slug !== undefined && RESERVED_CARD_SLUGS.has(out.slug)) throw fail('slug is reserved');
   const section = str('section');
   if (section !== undefined && !(SECTIONS as readonly string[]).includes(section)) throw fail('section is invalid');
   out.section = section as Section | undefined;
@@ -807,16 +819,50 @@ type LogPlan = { entry: BrainEntry; file: string; front: string[]; body: string 
 
 const PROJECT_TAG = /^project:(.+)$/;
 
-function planLogs(entries: BrainEntry[], cardSlugs: Set<string>): LogPlan[] {
-  const plans = entries.map((entry) => {
-    const projects = entry.tags.map((t) => t.match(PROJECT_TAG)?.[1]).filter((t): t is string => !!t);
-    if (projects.length !== 1) {
-      throw new ExportDataError(entry.id, `a site-log needs exactly one project:<slug> tag (found ${projects.length})`);
+/** What a log can point at: a card's slug and Brain project. */
+type CardRef = { slug: string; project?: string };
+
+/**
+ * Resolves each log to a card slug (decision b28rv1pe):
+ * - `project:<slug>` tag (at most one; it wins): the exported card with that slug; a slug that only a retired card
+ *   has → skip with a warning; a slug no card has → fail (typo).
+ * - no tag: the single exported card in the log's own Brain project; two or more → fail; none, but a retired card
+ *   lives there → skip with a warning; no card at all → fail.
+ * "Retired" = a site-project entry that is not exported (archived/cancelled/superseded, or no `public` tag).
+ */
+function planLogs(entries: BrainEntry[], cards: CardRef[], retired: CardRef[]): { plans: LogPlan[]; warnings: string[] } {
+  const warnings: string[] = [];
+  const skip = (entry: BrainEntry, why: string) => {
+    warnings.push(`log ${entry.id} skipped: ${why}`);
+    return null;
+  };
+  const plans = entries.flatMap((entry) => {
+    const tagged = entry.tags.map((t) => t.match(PROJECT_TAG)?.[1]).filter((t): t is string => !!t);
+    if (tagged.length > 1) {
+      throw new ExportDataError(entry.id, `a site-log may have at most one project:<slug> tag (found ${tagged.length})`);
     }
-    const project = projects[0];
-    if (!cardSlugs.has(project)) {
-      throw new ExportDataError(entry.id, `project:${project} has no public site-project card`);
+    let project: string | null;
+    if (tagged.length === 1) {
+      const slug = tagged[0];
+      if (cards.some((c) => c.slug === slug)) project = slug;
+      else if (retired.some((c) => c.slug === slug)) project = skip(entry, `its card ${slug} is retired (not public or archived)`);
+      else throw new ExportDataError(entry.id, `project:${slug} has no site-project card`);
+    } else {
+      const home = entry.project_id ?? '(none)';
+      const live = cards.filter((c) => c.project === entry.project_id);
+      if (live.length === 1) project = live[0].slug;
+      else if (live.length > 1) {
+        throw new ExportDataError(
+          entry.id,
+          `Brain project ${home} has ${live.length} public site-project cards (${live.map((c) => c.slug).join(', ')}); tag the log project:<slug>`,
+        );
+      } else if (retired.some((c) => c.project === entry.project_id)) {
+        project = skip(entry, `the card of Brain project ${home} is retired (not public or archived)`);
+      } else {
+        throw new ExportDataError(entry.id, `Brain project ${home} has no site-project card; add one or tag the log project:<slug>`);
+      }
     }
+    if (project === null) return [];
     const meta = readSiteMeta(entry);
     const date = meta.date ?? creationDay(entry);
     const name = `${date}-${slugify(entry.title)}`;
@@ -828,10 +874,20 @@ function planLogs(entries: BrainEntry[], cardSlugs: Set<string>): LogPlan[] {
       `summary: ${q(meta.summary ?? parseBody(body).summary)}`,
       `brainId: ${q(entry.id)}`,
     ];
-    return { entry, name, file: '', front, body };
+    return [{ entry, name, file: '', front, body }];
   });
   const names = assignNames(plans, (p) => p.name, () => false, 'log name');
-  return plans.map(({ name: _n, ...p }) => ({ ...p, file: `${LOGS_DIR}/${names.get(plans.find((x) => x.entry === p.entry)!)}.md` }));
+  return {
+    plans: plans.map(({ name: _n, ...p }) => ({ ...p, file: `${LOGS_DIR}/${names.get(plans.find((x) => x.entry === p.entry)!)}.md` })),
+    warnings,
+  };
+}
+
+/** A card's slug as far as logs are concerned: its pinned slug if valid, else from its title (never throws). */
+function looseCardSlug(entry: BrainEntry): string {
+  const site = entry.metadata?.site as Record<string, unknown> | undefined;
+  const pinned = site && typeof site === 'object' ? site.slug : undefined;
+  return typeof pinned === 'string' && CARD_SLUG.test(pinned) ? pinned : slugify(entry.title);
 }
 
 // ─── Orchestration ──────────────────────────────────────────────────────────
@@ -917,6 +973,8 @@ export async function runExport(opts: ExportOptions): Promise<ExportResult> {
     (e) => !postEntries.some((p) => p.id === e.id),
   );
   const logEntries = published(await fetchAllEntries(opts, LOG_TAGS));
+  const exportedCardIds = new Set(projectEntries.map((e) => e.id));
+  const retiredCards = uniqueById(await fetchAllEntries(opts, ANY_CARD_TAGS)).filter((e) => !exportedCardIds.has(e.id));
 
   // Posts come only from Brain project `writing`, wiki pages only from `wiki`; logs from any project.
   for (const e of postEntries) if (e.project_id !== POST_PROJECT) {
@@ -936,15 +994,20 @@ export async function runExport(opts: ExportOptions): Promise<ExportResult> {
   if (findings.length > 0) throw new ExportLintError(findings);
 
   // Slugs: in id order, first claim wins; later collisions get `-<id>`, which must not collide with anything.
-  const cardItems = projectEntries.map((entry) => ({ entry }));
-  const cardNames = assignNames(cardItems, (c) => slugify(c.entry.title), () => false, 'card slug');
+  // A pinned metadata.site.slug is reserved (two equal pins fail); title slugs that collide get `-<id>`.
+  const cardItems = projectEntries.map((entry) => ({ entry, pinned: readSiteMeta(entry).slug }));
+  const cardNames = assignNames(cardItems, (c) => c.pinned ?? slugify(c.entry.title), (c) => c.pinned !== undefined, 'card slug');
   const cards = cardItems.map((c) => ({ entry: c.entry, slug: cardNames.get(c)!, parsed: parseBody(c.entry.content) }));
   const nowText = nowEntry ? nowBody(nowEntry) : '';
   const posts = assignPostFiles([
     ...postEntries.map((e) => planPost(e, 'post')),
     ...wikiEntries.map((e) => planPost(e, 'wiki')),
   ]);
-  const logs = planLogs(logEntries, new Set(cards.map((c) => c.slug)));
+  const { plans: logs, warnings } = planLogs(
+    logEntries,
+    cards.map((c) => ({ slug: c.slug, project: c.entry.project_id })),
+    retiredCards.map((e) => ({ slug: looseCardSlug(e), project: e.project_id })),
+  );
 
   const refs = new Map<string, AttachmentRef>();
   const collect = (body: string, entry: BrainEntry) => {
@@ -1003,5 +1066,6 @@ export async function runExport(opts: ExportOptions): Promise<ExportResult> {
     posts: posts.filter((p) => p.kind === 'post').length,
     wiki: posts.filter((p) => p.kind === 'wiki').length,
     logs: logs.length,
+    warnings,
   };
 }

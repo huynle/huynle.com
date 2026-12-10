@@ -21,6 +21,8 @@ try {
   );
   for (const f of result.written) console.log(`  wrote   ${f}`);
   for (const f of result.deleted) console.log(`  deleted ${f}`);
+  // Skipped logs (retired cards) are warnings: GitHub Actions shows them as annotations.
+  for (const w of result.warnings) console.warn(process.env.GITHUB_ACTIONS ? `::warning::${w}` : `warning: ${w}`);
 } catch (err) {
   if (err instanceof ExportLintError || err instanceof ExportDataError) {
     console.error(err.message);

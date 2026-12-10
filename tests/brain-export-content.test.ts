@@ -265,8 +265,7 @@ describe('project logs (public,site-log + project:<slug>)', () => {
     expect(existsSync(join(root, 'src/content/logs/keep.md'))).toBe(true);
   });
 
-  it('fails closed when a log has no or several project: tags', async () => {
-    await expect(run([CARD, log({ tags: ['public', 'site-log'] })])).rejects.toThrow(/log00001/);
+  it('fails closed when a log has several project: tags (no tag: resolved by Brain project, see brain-export-logs)', async () => {
     await expect(run([CARD, log({ tags: ['public', 'site-log', 'project:bench-scope', 'project:other'] })])).rejects.toThrow(/log00001/);
   });
 
