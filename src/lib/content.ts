@@ -10,9 +10,11 @@ export function isPublished(entry: { data: { draft: boolean } }, prod: boolean):
 /**
  * Header active state: `href` is current on itself and on every page below it (`/log/` on `/log/<id>/`).
  * Home (`/`) is current only on `/`. Hrefs end in `/`, so `/log/` never matches `/logbook/`.
+ * Wiki pages are served under `/posts/wiki/`, so they mark Wiki rather than Posts.
  */
 export function isNavCurrent(path: string, href: string): boolean {
-  return path === href || (href !== '/' && path.startsWith(href));
+  const section = path.startsWith('/posts/wiki/') ? '/wiki' + path.slice('/posts/wiki'.length) : path;
+  return section === href || (href !== '/' && section.startsWith(href));
 }
 
 /** Newest first; ties broken by id so output is deterministic. */
