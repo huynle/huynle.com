@@ -5,7 +5,9 @@
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { createSatteriMarkdownProcessor } from '@astrojs/markdown-satteri';
 import { describe, expect, it } from 'vitest';
+import { markdownProcessorOptions, shikiConfig } from '../src/lib/markdown-pipeline.mjs';
 import { addDayLog, dayHeading, denverDay, fnv1a } from '../scripts/lib/daylog.ts';
 
 const fixture = (name: string) => readFileSync(join(__dirname, 'fixtures/daylog', `${name}.md`), 'utf8');
@@ -38,28 +40,28 @@ describe('real pages', () => {
   it('t1agybfi (Yaesu): new day appended at the end, compact style, `-` bullets', () => {
     const body = fixture('t1agybfi');
     const r = addDayLog(body, DAY, 'replaced the BT401 with an HC-06\n  * works with flrig now');
-    expect(r.body).toBe(body + '### Fri 12/11/2026\n- replaced the BT401 with an HC-06\n  * works with flrig now\n');
+    expect(r.body).toBe(body + '### Fri 12/11/2026\n- replaced the BT401 with an HC-06\n  - works with flrig now\n');
     expect(r.unchanged).toBe(false);
-    expect(r.added).toBe('### Fri 12/11/2026\n- replaced the BT401 with an HC-06\n  * works with flrig now');
+    expect(r.added).toBe('### Fri 12/11/2026\n- replaced the BT401 with an HC-06\n  - works with flrig now');
   });
 
-  it('voron-0-1 (mixed styles): follows the latest day (blank line before, none after, `+` bullets)', () => {
+  it('voron-0-1 (mixed styles): follows the latest day for blank lines; bullets are always `-`', () => {
     const body = fixture('voron-0-1');
     const r = addDayLog(body, DAY, 'replaced the hotend');
     expect(r.body.startsWith(body)).toBe(true);
-    expect(r.body.slice(body.length)).toBe('\n### Fri 12/11/2026\n+ replaced the hotend\n');
+    expect(r.body.slice(body.length)).toBe('\n### Fri 12/11/2026\n- replaced the hotend\n');
   });
 
-  it('lowrider: keeps the page bullet marker (+)', () => {
+  it('lowrider: always `-` bullets, even on a `+` page (Huy, 2026-12-11)', () => {
     const body = fixture('lowrider');
     const r = addDayLog(body, DAY, 'cut the first panel');
-    expect(r.body.slice(body.length)).toBe('### Fri 12/11/2026\n+ cut the first panel\n');
+    expect(r.body.slice(body.length)).toBe('### Fri 12/11/2026\n- cut the first panel\n');
   });
 
   it('3d-printers: `# Log` with `##` days (latest day has a blank line before it)', () => {
     const body = fixture('3d-printers');
     const r = addDayLog(body, DAY, 'new nozzle');
-    expect(r.body.slice(body.length)).toBe('\n## Fri 12/11/2026\n+ new nozzle\n');
+    expect(r.body.slice(body.length)).toBe('\n## Fri 12/11/2026\n- new nozzle\n');
   });
 
   it('an existing day gets the bullets at the end of its block, before the next heading', () => {
@@ -115,15 +117,62 @@ describe('structure', () => {
     expect(addDayLog('# Logs\n', DAY, 'x').body).toBe('# Logs\n\n## Fri 12/11/2026\n- x\n');
   });
 
-  it('keeps list markers, numbered items and indented lines; drops blank lines', () => {
-    const r = addDayLog('## Logs\n', DAY, 'plain\n* star\n1. one\n   indented\n\n+ plus');
-    expect(r.added).toBe('### Fri 12/11/2026\n- plain\n* star\n1. one\n   indented\n+ plus');
+  it('every line is plain bullet text: markers normalized to `- `, indented lines to `  - `, blank lines dropped', () => {
+    const r = addDayLog('## Logs\n', DAY, 'plain\n* star\n1. one\n   indented\n\n+ plus\n\t* tabbed');
+    expect(r.added).toBe('### Fri 12/11/2026\n- plain\n- star\n- 1\\. one\n  - indented\n- plus\n  - tabbed');
+  });
+
+  it('escapes anything that could become structure', () => {
+    const text = ['## h2', '  ## nested h2', '   ```', '~~~', '> quote', '<div>x</div>', '===', '---', '- - x', '* * *', '#tag'].join('\n');
+    const r = addDayLog('## Logs\n', DAY, text);
+    expect(r.added.split('\n').slice(1)).toEqual([
+      '- \\## h2', '  - \\## nested h2', '  - \\```', '- \\~~~', '- \\> quote', '- \\<div>x</div>', '- \\===', '- \\---', '- \\- x', '- \\* * *', '- \\#tag',
+    ]);
+  });
+
+  it('an indented FIRST line is not nested (nothing to nest under)', () => {
+    expect(addDayLog('## Logs\n', DAY, '  first\n  second').added).toBe('### Fri 12/11/2026\n- first\n  - second');
+  });
+
+  it('mixed line endings: every existing line keeps its own; new lines take the ending of the line they follow', () => {
+    const mixed = 'Intro\r\n## Logs\n### Sat 11/02/2024\r\n- a\r\n\nTail? no\n';
+    const r = addDayLog('Intro\r\n## Logs\n### Sat 11/02/2024\r\n- a\r\n', DAY, 'b');
+    expect(r.body).toBe('Intro\r\n## Logs\n### Sat 11/02/2024\r\n- a\r\n### Fri 12/11/2026\r\n- b\r\n');
+    const r2 = addDayLog('## Logs\r\n### Sat 11/02/2024\n- a\n', '2024-11-02', 'b');
+    expect(r2.body).toBe('## Logs\r\n### Sat 11/02/2024\n- a\n- b\n');
+    expect(mixed).toBeTruthy();
   });
 
   it('preserves CRLF line endings and a missing trailing newline', () => {
     const crlf = '## Logs\r\n### Sat 11/02/2024\r\n- a\r\n';
     expect(addDayLog(crlf, DAY, 'b').body).toBe('## Logs\r\n### Sat 11/02/2024\r\n- a\r\n### Fri 12/11/2026\r\n- b\r\n');
     expect(addDayLog('## Logs\n### Sat 11/02/2024\n- a', DAY, 'b').body).toBe('## Logs\n### Sat 11/02/2024\n- a\n### Fri 12/11/2026\n- b');
+  });
+
+  it('CommonMark fences: closing needs the same character and at least the opening length, no info string', () => {
+    const body = '## Logs\n### Sat 11/02/2024\n- a\n````md\n```\n## inside\n``` info\n~~~\n````\n## Parts\n- bolt\n';
+    // `## inside` is code; `## Parts` (after the 4-backtick close) ends the Logs section.
+    const r = addDayLog(body, DAY, 'b');
+    expect(r.body).toBe(body.replace('````\n## Parts', '````\n### Fri 12/11/2026\n- b\n## Parts'));
+  });
+
+  it('closed ATX headings (`## Logs ##`) and setext headings', () => {
+    expect(addDayLog('## Logs ##\n### Sat 11/02/2024 ###\n- a\n', '2024-11-02', 'b').body).toBe('## Logs ##\n### Sat 11/02/2024 ###\n- a\n- b\n');
+    const setext = 'Logs\n----\n\n### Sat 11/02/2024\n- a\n\nParts\n=====\n\n- bolt\n';
+    expect(addDayLog(setext, DAY, 'b').body).toBe(setext.replace('- a\n\nParts', '- a\n\n### Fri 12/11/2026\n- b\n\nParts'));
+    // A `---` under a list item is a thematic break, not a heading: the section goes on.
+    const hr = '## Logs\n### Sat 11/02/2024\n- a\n---\n- c\n';
+    expect(addDayLog(hr, DAY, 'b').body).toBe(hr + '### Fri 12/11/2026\n- b\n');
+  });
+
+  it('a day heading without zero padding is the same day', () => {
+    expect(addDayLog('## Logs\n### Sat 11/2/2024\n- a\n', '2024-11-02', 'b').body).toBe('## Logs\n### Sat 11/2/2024\n- a\n- b\n');
+  });
+
+  it('partial duplicates: only lines not already under that day are added', () => {
+    const r = addDayLog('## Logs\n### Sat 11/02/2024\n- a\n', '2024-11-02', 'a\nb');
+    expect(r.body).toBe('## Logs\n### Sat 11/02/2024\n- a\n- b\n');
+    expect(r.added).toBe('- b');
   });
 
   it('empty text is an error', () => {
@@ -152,6 +201,8 @@ describe('npm run brain:daylog (CLI)', () => {
       expect(out.length).toBe(body.length);
       expect(out.fnv1a).toBe(fnv1a(body));
       expect(body.slice(0, out.offset) + out.insert + body.slice(out.offset)).toBe(out.body);
+      expect(out.newLength).toBe(out.body.length);
+      expect(out.newFnv1a).toBe(fnv1a(out.body));
     }
     const crlf = '## Logs\r\n- a';
     const out = JSON.parse(run(JSON.stringify({ body: crlf, text: 'b', date: DAY })).stdout);
@@ -164,6 +215,17 @@ describe('npm run brain:daylog (CLI)', () => {
     expect(fnv1a('é😀')).toMatch(/^[0-9a-f]{8}$/);
   });
 
+  it('any unexpected error exits 2 with a message, never a stack trace', () => {
+    const preload = 'data:text/javascript,Intl.DateTimeFormat=function(){throw new Error("boom")}';
+    const r = spawnSync(process.execPath, ['--import', preload, 'scripts/brain-daylog.ts'], {
+      input: JSON.stringify({ body: '## Logs\n', text: 'b' }),
+      encoding: 'utf8',
+    });
+    expect(r.status).toBe(2);
+    expect(r.stderr).toContain('brain:daylog:');
+    expect(r.stderr).not.toContain('    at ');
+  });
+
   it('exits 2 on bad input or more than 1 MiB', () => {
     expect(run('nope').status).toBe(2);
     expect(run(JSON.stringify({ body: 'x' })).status).toBe(2);
@@ -171,5 +233,33 @@ describe('npm run brain:daylog (CLI)', () => {
     const big = run(JSON.stringify({ body: 'x'.repeat(1024 * 1024), text: 'y' }));
     expect(big.status).toBe(2);
     expect(big.stderr).toContain('1 MiB');
+  });
+});
+
+const processor = await createSatteriMarkdownProcessor({ syntaxHighlight: 'shiki', shikiConfig, ...markdownProcessorOptions });
+describe('rendered through the site pipeline', () => {
+  const render = async (md: string) => {
+    const r = await processor.render(md);
+    const tags = (re: RegExp) => (r.code.match(re) ?? []).length;
+    return {
+      toc: (r.metadata as { headings: { depth: number; text: string }[] }).headings.map((h) => `${h.depth} ${h.text}`),
+      headings: tags(/<h[1-6][\s>]/g), pre: tags(/<pre[\s>]/g), blockquote: tags(/<blockquote[\s>]/g), hr: tags(/<hr[\s>/]/g),
+    };
+  };
+  const NASTY = ['## h2', '  ## nested h2', '   ```', 'after the fence', '~~~', '> quote', '<div>x</div>', '===', '---', '- - x', '* * *', 'text', '  ----'].join('\n');
+
+  it.each(['t1agybfi', 'voron-0-1', 'lowrider', '3d-printers'])('%s: only the day heading is new; no pre/blockquote/hr', async (name) => {
+    const body = fixture(name);
+    const before = await render(body);
+    const after = await render(addDayLog(body, DAY, NASTY).body);
+    expect(after.toc).toEqual([...before.toc, `${name === '3d-printers' ? 2 : 3} Fri 12/11/2026`]);
+    expect(after.headings).toBe(before.headings + 1);
+    expect([after.pre, after.blockquote, after.hr]).toEqual([before.pre, before.blockquote, before.hr]);
+  });
+
+  it('a later section after the Logs section still renders as a heading', async () => {
+    const body = '## Logs\n### Sat 11/02/2024\n- a\n\n## Parts\n- bolt\n';
+    const after = await render(addDayLog(body, DAY, NASTY).body);
+    expect(after.toc.at(-1)).toBe('2 Parts');
   });
 });

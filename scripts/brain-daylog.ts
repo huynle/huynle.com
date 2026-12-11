@@ -2,12 +2,18 @@
 // Usage: npm run --silent brain:daylog < input.json
 // input.json: {"body": "<page body>", "text": "<lines to log>", "date"?: "YYYY-MM-DD"}
 // Appends a dated entry to the page's Logs section (scripts/lib/daylog.ts; default day = today in America/Denver).
-// Prints {"body", "diff", "added", "unchanged", "offset", "insert", "length", "fnv1a"} and exits 0 (body =
+// Prints {"body", "diff", "added", "unchanged", "offset", "insert", "length", "fnv1a", "newLength", "newFnv1a"}
+// and exits 0 (body =
 // input.body.slice(0, offset) + insert + input.body.slice(offset); fnv1a = 32-bit FNV-1a of input.body); exits 2 on unusable input (bad JSON or shape, a bad
-// date, empty text, more than 1 MiB). No network: the caller saves the body to Brain.
+// date, empty text, more than 1 MiB, or any other error: exit codes are only 0 and 2). No network: the caller saves the body to Brain.
 import { addDayLog, asInsertion, fnv1a, insertionDiff } from './lib/daylog.ts';
 
 const MAX_INPUT = 1024 * 1024;
+// Last resort: nothing escapes as a crash; a failure is always exit 2 with one line.
+process.on('uncaughtException', (err) => {
+  console.error(`brain:daylog: ${err instanceof Error ? err.message : String(err)}`);
+  process.exit(2);
+});
 function usage(message: string): never {
   console.error(`brain:daylog: ${message}`);
   console.error('stdin: {"body": "…", "text": "…", "date"?: "YYYY-MM-DD"}');
@@ -32,19 +38,23 @@ const raw = input as Record<string, unknown>;
 if (typeof raw.body !== 'string' || typeof raw.text !== 'string') usage('body and text must be strings');
 if (raw.date !== undefined && typeof raw.date !== 'string') usage('date must be YYYY-MM-DD');
 
-let result: ReturnType<typeof addDayLog>;
+// Everything below runs in one try: any failure is exit 2 with a one-line message (never a stack trace).
+let output: string;
 try {
-  result = addDayLog(raw.body, (raw.date as string | undefined) ?? new Date(), raw.text);
-} catch (err) {
-  usage((err as Error).message);
-}
-const diff = result.unchanged ? '' : insertionDiff(raw.body, result.body);
-// offset/insert let a caller apply the change to a fresh copy of the body after checking length + fnv1a.
-const { offset, insert } = asInsertion(raw.body, result.body);
-console.log(
-  JSON.stringify(
-    { body: result.body, diff, added: result.added, unchanged: result.unchanged, offset, insert, length: raw.body.length, fnv1a: fnv1a(raw.body) },
+  const result = addDayLog(raw.body, (raw.date as string | undefined) ?? new Date(), raw.text);
+  const diff = result.unchanged ? '' : insertionDiff(raw.body, result.body);
+  // offset/insert let a caller apply the change to a fresh copy of the body after checking length + fnv1a;
+  // newLength/newFnv1a let it check its own result before saving.
+  const { offset, insert } = asInsertion(raw.body, result.body);
+  output = JSON.stringify(
+    {
+      body: result.body, diff, added: result.added, unchanged: result.unchanged, offset, insert,
+      length: raw.body.length, fnv1a: fnv1a(raw.body), newLength: result.body.length, newFnv1a: fnv1a(result.body),
+    },
     null,
     2,
-  ),
-);
+  );
+} catch (err) {
+  usage(err instanceof Error ? err.message : String(err));
+}
+console.log(output);
