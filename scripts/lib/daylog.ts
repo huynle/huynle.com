@@ -146,6 +146,28 @@ export function addDayLog(body: string, date: Date | string, text: string): DayL
   return { body: result, added, unchanged: false };
 }
 
+/** 32-bit FNV-1a over UTF-16 code units, as 8 hex digits: a checksum any JS runtime can recompute in a few lines. */
+export function fnv1a(text: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h.toString(16).padStart(8, '0');
+}
+
+/**
+ * `after` as one insertion into `before`: `before.slice(0, offset) + insert + before.slice(offset) === after`.
+ * addDayLog only ever inserts, so this always exists; anything else throws.
+ */
+export function asInsertion(before: string, after: string): { offset: number; insert: string } {
+  let offset = 0;
+  while (offset < before.length && before[offset] === after[offset]) offset++;
+  const insert = after.slice(offset, offset + after.length - before.length);
+  if (before.slice(0, offset) + insert + before.slice(offset) !== after) throw new Error('the change is not a single insertion');
+  return { offset, insert };
+}
+
 /** A small unified diff of one contiguous insertion (2 lines of context). */
 export function insertionDiff(before: string, after: string): string {
   const split = (t: string) => t.replace(/\r\n/g, '\n').replace(/\n$/, '').split('\n');

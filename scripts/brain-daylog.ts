@@ -2,9 +2,10 @@
 // Usage: npm run --silent brain:daylog < input.json
 // input.json: {"body": "<page body>", "text": "<lines to log>", "date"?: "YYYY-MM-DD"}
 // Appends a dated entry to the page's Logs section (scripts/lib/daylog.ts; default day = today in America/Denver).
-// Prints {"body", "diff", "added", "unchanged"} and exits 0; exits 2 on unusable input (bad JSON or shape, a bad
+// Prints {"body", "diff", "added", "unchanged", "offset", "insert", "length", "fnv1a"} and exits 0 (body =
+// input.body.slice(0, offset) + insert + input.body.slice(offset); fnv1a = 32-bit FNV-1a of input.body); exits 2 on unusable input (bad JSON or shape, a bad
 // date, empty text, more than 1 MiB). No network: the caller saves the body to Brain.
-import { addDayLog, insertionDiff } from './lib/daylog.ts';
+import { addDayLog, asInsertion, fnv1a, insertionDiff } from './lib/daylog.ts';
 
 const MAX_INPUT = 1024 * 1024;
 function usage(message: string): never {
@@ -38,4 +39,12 @@ try {
   usage((err as Error).message);
 }
 const diff = result.unchanged ? '' : insertionDiff(raw.body, result.body);
-console.log(JSON.stringify({ body: result.body, diff, added: result.added, unchanged: result.unchanged }, null, 2));
+// offset/insert let a caller apply the change to a fresh copy of the body after checking length + fnv1a.
+const { offset, insert } = asInsertion(raw.body, result.body);
+console.log(
+  JSON.stringify(
+    { body: result.body, diff, added: result.added, unchanged: result.unchanged, offset, insert, length: raw.body.length, fnv1a: fnv1a(raw.body) },
+    null,
+    2,
+  ),
+);

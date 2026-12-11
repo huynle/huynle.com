@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { addDayLog, dayHeading, denverDay } from '../scripts/lib/daylog.ts';
+import { addDayLog, dayHeading, denverDay, fnv1a } from '../scripts/lib/daylog.ts';
 
 const fixture = (name: string) => readFileSync(join(__dirname, 'fixtures/daylog', `${name}.md`), 'utf8');
 const DAY = '2026-12-11';
@@ -143,6 +143,25 @@ describe('npm run brain:daylog (CLI)', () => {
     expect(out.diff).toContain('+### Fri 12/11/2026');
     expect(out.diff).toContain('+- b');
     expect(out.diff).toContain(' - a');
+  });
+
+  it('also reports the insertion (offset, insert) and a checksum of the input body, so a caller can apply it to a fresh copy', () => {
+    for (const [name, date] of [['t1agybfi', DAY], ['t1agybfi', '2024-11-03'], ['voron-0-1', DAY], ['lowrider', '2024-01-01']] as const) {
+      const body = fixture(name);
+      const out = JSON.parse(run(JSON.stringify({ body, text: 'x\n- y', date })).stdout);
+      expect(out.length).toBe(body.length);
+      expect(out.fnv1a).toBe(fnv1a(body));
+      expect(body.slice(0, out.offset) + out.insert + body.slice(out.offset)).toBe(out.body);
+    }
+    const crlf = '## Logs\r\n- a';
+    const out = JSON.parse(run(JSON.stringify({ body: crlf, text: 'b', date: DAY })).stdout);
+    expect(crlf.slice(0, out.offset) + out.insert + crlf.slice(out.offset)).toBe(out.body);
+  });
+
+  it('fnv1a is 32-bit FNV-1a over UTF-16 code units, 8 hex digits', () => {
+    expect(fnv1a('')).toBe('811c9dc5');
+    expect(fnv1a('a')).toBe('e40c292c');
+    expect(fnv1a('é😀')).toMatch(/^[0-9a-f]{8}$/);
   });
 
   it('exits 2 on bad input or more than 1 MiB', () => {

@@ -227,7 +227,7 @@ whenever there is any finding (it would repeat the offending text, slugified).
 with one heading per day, `### Sat 11/02/2024`, oldest first. `scripts/lib/daylog.ts` (`addDayLog`) appends to it
 deterministically, so agents can do "log to the Yaesu page: …" without hand-editing Markdown. Input on stdin:
 `{"body": "<the entry body>", "text": "<lines>", "date"?: "YYYY-MM-DD"}`; output `{"body", "diff", "added",
-"unchanged"}`, exit 0, or exit 2 on bad input / more than 1 MiB. Rules:
+"unchanged", "offset", "insert", "length", "fnv1a"}`, exit 0, or exit 2 on bad input / more than 1 MiB. Rules:
 
 - The default day is **today in America/Denver** (Huy's timezone), not UTC.
 - The Logs section is the first `Log`/`Logs` heading (outside code fences) up to the next heading of the same or a
@@ -239,7 +239,9 @@ deterministically, so agents can do "log to the Yaesu page: …" without hand-ed
 - Line endings and the trailing newline are kept; the same lines already under that day are a no-op
   (`unchanged: true`).
 
-The caller (harness skill `huynle-site`) lints the new body with `brain:lint`, saves it with the entry's revision and
+`offset` + `insert` describe the change as one insertion, and `length` + `fnv1a` (32-bit FNV-1a over UTF-16 code
+units) identify the input body, so a caller can check that a freshly fetched body is the same text and apply the
+insertion to it instead of copying the whole page back. The caller (harness skill `huynle-site`) lints the new body with `brain:lint`, saves it with the entry's revision and
 sets `metadata.site.lastmod`.
 
 **Running the sync:** `brain-sync.yml` runs hourly (at :17) and on demand:
