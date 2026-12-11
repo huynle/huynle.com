@@ -47,7 +47,9 @@ function randomText(r: () => number, max = 40): string {
   return s;
 }
 
-describe('linear scanners match the old regexes exactly', () => {
+// Equivalence checks over 20,000 random samples: correctness, not speed. Vitest's 5 s default
+// timed out on a CI runner, which would block brain-sync's auto-merge.
+describe('linear scanners match the old regexes exactly', { timeout: 60_000 }, () => {
   const r = rng(42);
   const samples = Array.from({ length: 20000 }, () => randomText(r));
 
