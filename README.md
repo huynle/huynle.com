@@ -24,6 +24,7 @@ npm run verify:dist   # fail on draft slugs, private IPs, *.ts.net, emails, toke
 npm run check:links   # offline internal link check over dist/
 BRAIN_URL=https://brain.huynle.com BRAIN_TOKEN=... npm run brain:export   # regenerate all content from Brain
 npm run --silent brain:lint < candidate.json   # pre-flight one draft entry (no network), see below
+npm run --silent brain:daylog < input.json     # add a dated entry to a page's Logs section (no network), see below
 ```
 
 Container (nginx-unprivileged on :8080, `/healthz`, custom 404, `/index.xml` → `/rss.xml`):
@@ -221,6 +222,25 @@ echo '{"kind":"log","title":"Shipped v2","body":"…","tags":["site-log"],"proje
 `kind` is `log`, `post`, `wiki`, `card` or `now`; `tags`, `metadata` and `project` (the Brain project it will be
 saved in) are optional. `url` is the page it would get, before any same-day/collision `-<id>` suffix; it is left out
 whenever there is any finding (it would repeat the offending text, slugified).
+
+**Day logs on a page (`npm run brain:daylog`):** 15 legacy pages keep a running log under `## Logs` (or `# Log`)
+with one heading per day, `### Sat 11/02/2024`, oldest first. `scripts/lib/daylog.ts` (`addDayLog`) appends to it
+deterministically, so agents can do "log to the Yaesu page: …" without hand-editing Markdown. Input on stdin:
+`{"body": "<the entry body>", "text": "<lines>", "date"?: "YYYY-MM-DD"}`; output `{"body", "diff", "added",
+"unchanged"}`, exit 0, or exit 2 on bad input / more than 1 MiB. Rules:
+
+- The default day is **today in America/Denver** (Huy's timezone), not UTC.
+- The Logs section is the first `Log`/`Logs` heading (outside code fences) up to the next heading of the same or a
+  higher level; without one, `## Logs` is appended at the end of the body. Nothing outside it changes.
+- Day headings are `Ddd MM/DD/YYYY`, one level below Logs (or the level the page uses), in date order. An existing
+  day gets the lines at the end of its block; a new day goes before the first later day (normally at the end).
+- Style follows the page: the latest day decides blank lines around a new heading; the last top-level bullet
+  decides the marker (`-` by default). Each text line becomes a bullet unless it is a list item or indented.
+- Line endings and the trailing newline are kept; the same lines already under that day are a no-op
+  (`unchanged: true`).
+
+The caller (harness skill `huynle-site`) lints the new body with `brain:lint`, saves it with the entry's revision and
+sets `metadata.site.lastmod`.
 
 **Running the sync:** `brain-sync.yml` runs hourly (at :17) and on demand:
 
