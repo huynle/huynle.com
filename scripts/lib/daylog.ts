@@ -22,6 +22,8 @@
  * The default day is today in America/Denver (Huy's timezone), not UTC.
  */
 
+import { parseMarkdown, type MdNode } from './brain-export.ts';
+
 export const TIME_ZONE = 'America/Denver';
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const ISO_DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -129,9 +131,74 @@ function endOfContent(lines: string[], from: number, to: number): number {
 
 // ─── Text → bullets ─────────────────────────────────────────────────────────
 
-/** Backslash-escapes a leading character that would otherwise start a block (heading, quote, HTML, fence, list, rule). */
-function plain(content: string): string {
-  if (/^(?:#|>|<|`{3}|~{3})/.test(content)) return `\\${content}`;
+/**
+ * Inline escaping outside code spans: every `<` except an autolink (`<https://…>`, `<mailto:…>`) and every `[^`
+ * (no footnotes from logs). Existing backslash escapes and code spans are copied as written.
+ */
+function escapeInline(c: string): string {
+  let out = '';
+  for (let i = 0; i < c.length; ) {
+    if (c[i] === '`') {
+      let j = i;
+      while (c[j] === '`') j++;
+      const run = j - i;
+      // A code span closes at the next backtick run of exactly the same length.
+      let k = j;
+      let close = -1;
+      while (k < c.length) {
+        if (c[k] !== '`') {
+          k++;
+          continue;
+        }
+        let e = k;
+        while (c[e] === '`') e++;
+        if (e - k === run) {
+          close = e;
+          break;
+        }
+        k = e;
+      }
+      if (close !== -1) {
+        out += c.slice(i, close);
+        i = close;
+      } else {
+        out += c.slice(i, j);
+        i = j;
+      }
+      continue;
+    }
+    if (c[i] === '\\') {
+      out += c.slice(i, i + 2);
+      i += 2;
+      continue;
+    }
+    if (c[i] === '<') {
+      const auto = c.slice(i).match(/^<(?:https?:\/\/[^\s<>]*|mailto:[^\s<>]+)>/i);
+      out += auto ? auto[0] : '\\<';
+      i += auto ? auto[0].length : 1;
+      continue;
+    }
+    if (c.startsWith('[^', i)) {
+      out += '\\[^';
+      i += 2;
+      continue;
+    }
+    out += c[i];
+    i++;
+  }
+  return out;
+}
+
+/**
+ * Plain bullet content: inline escaping, then a backslash before a leading character that would start a block
+ * (heading, quote, fence, list marker, rule) or a leading `[` that doesn't open an inline link (link definitions,
+ * task boxes). The structural allowlist (checkDayLogShape) is the real guard; this keeps ordinary text from tripping it.
+ */
+function plain(raw: string): string {
+  const content = escapeInline(raw);
+  if (content.startsWith('\\')) return content;
+  if (/^\[/.test(content) && !/^\[[^\]]*\]\(/.test(content)) return `\\${content}`;
+  if (/^(?:#|>|`{3}|~{3})/.test(content)) return `\\${content}`;
   if (/^\d{1,9}[.)](?:[ \t]|$)/.test(content)) return content.replace(/^(\d{1,9})([.)])/, '$1\\$2');
   if (/^[-*+](?:[ \t]|$)/.test(content)) return `\\${content}`;
   if (THEMATIC.test(content)) return `\\${content}`;
@@ -168,10 +235,12 @@ export function addDayLog(body: string, date: Date | string, text: string): DayL
 
   let insertAt: number;
   let insert: string[];
+  let shape: ShapeExpectation = {};
   const start = info.findIndex((x, i) => x.heading !== undefined && LOGS_TEXT.test(x.text ?? '') && !info[i].code);
   if (start === -1) {
     insertAt = lines.length;
     insert = [...(lines.length > 0 && !blank(texts[texts.length - 1]) ? [''] : []), '## Logs', '', `### ${dayHeading(day)}`, ...bullets];
+    shape = { logs: true, day: { depth: 3, text: dayHeading(day) } };
   } else {
     const level = info[start].heading!;
     let end = info.findIndex((x, i) => i > start && x.heading !== undefined && x.heading <= level);
@@ -192,6 +261,7 @@ export function addDayLog(body: string, date: Date | string, text: string): DayL
       const later = days.find((d) => d.day! > day);
       insertAt = endOfContent(texts, start + (info[start + 1]?.underline ? 1 : 0), later ? later.i : end);
       const dayLevel = latest ? latest.heading! : level + 1;
+      shape = { day: { depth: dayLevel, text: dayHeading(day) } };
       insert = [
         ...((latest ? blank(texts[latest.i - 1]) : true) ? [''] : []),
         `${'#'.repeat(dayLevel)} ${dayHeading(day)}`,
@@ -215,8 +285,10 @@ export function addDayLog(body: string, date: Date | string, text: string): DayL
   }
   const added = insert.map((t, i) => ({ text: t, eol: i === insert.length - 1 && insertAt === lines.length ? lastEol : eol }));
   out.splice(insertAt, 0, ...added);
+  const result = out.map((l) => l.text + l.eol).join('');
+  checkDayLogShape(body, result, shape);
   return {
-    body: out.map((l) => l.text + l.eol).join(''),
+    body: result,
     added: insert.filter((l, i) => !(i === 0 && l === '')).join('\n'),
     unchanged: false,
   };
@@ -260,4 +332,130 @@ export function insertionDiff(before: string, after: string): string {
   for (let i = p; i < b.length - s; i++) out.push(`+${b[i]}`);
   for (let i = b.length - s; i < Math.min(b.length, b.length - s + 2); i++) out.push(` ${b[i]}`);
   return out.join('\n');
+}
+
+// ─── Structural allowlist (the real guard) ──────────────────────────────────
+
+/** The day log would change the page in a way the allowlist doesn't permit. Nothing should be written. */
+export class DayLogRejected extends Error {
+  constructor(reason: string) {
+    super(`rejected: ${reason}`);
+    this.name = 'DayLogRejected';
+  }
+}
+
+export type ShapeExpectation = {
+  /** A new day: exactly this heading must precede the list. Absent: items appended to an existing day. */
+  day?: { depth: number; text: string };
+  /** The page had no Logs section: a `## Logs` heading precedes the day. */
+  logs?: boolean;
+};
+
+const INLINE_OK = new Set(['text', 'emphasis', 'strong', 'delete', 'inlineCode', 'break', 'link']);
+
+/** Node without source positions (positions shift after the insertion; structure must not). */
+function bare(node: MdNode): unknown {
+  const { position: _p, children, ...rest } = node;
+  return children ? { ...rest, children: children.map(bare) } : rest;
+}
+const same = (a: MdNode, b: MdNode) => JSON.stringify(bare(a)) === JSON.stringify(bare(b));
+const plainText = (n: MdNode): string => (n.value ?? '') + (n.children ?? []).map(plainText).join('');
+
+function checkInline(node: MdNode, inLink: boolean): void {
+  if (!INLINE_OK.has(node.type) || (inLink && node.type === 'link')) {
+    throw new DayLogRejected(`the text would add ${node.type === 'html' ? 'raw html' : `a ${node.type}`}`);
+  }
+  if (node.type === 'link' && !/^(?:https?:|mailto:)/i.test(node.url ?? '')) {
+    throw new DayLogRejected('a link URL must be http(s) or mailto');
+  }
+  for (const c of node.children ?? []) checkInline(c, inLink || node.type === 'link');
+}
+
+function checkList(list: MdNode): void {
+  if (list.type !== 'list') throw new DayLogRejected(`the text would add a ${list.type}, not one list`);
+  if ((list as { ordered?: boolean }).ordered) throw new DayLogRejected('the text would add an ordered list');
+  for (const item of list.children ?? []) checkItem(item);
+}
+
+function checkItem(item: MdNode): void {
+  if (item.type !== 'listItem') throw new DayLogRejected(`the text would add a ${item.type}`);
+  const checked = (item as { checked?: boolean | null }).checked;
+  if (checked !== null && checked !== undefined) throw new DayLogRejected('the text would add a task box');
+  for (const c of item.children ?? []) {
+    if (c.type === 'paragraph') for (const i of c.children ?? []) checkInline(i, false);
+    else if (c.type === 'list') checkList(c);
+    else throw new DayLogRejected(`the text would add a ${c.type}`);
+  }
+}
+
+/** Definitions, footnote definitions and headings of a tree, as comparable strings. */
+function landmarks(tree: MdNode): string[] {
+  const out: string[] = [];
+  const walk = (n: MdNode) => {
+    if (n.type === 'definition') out.push(`def ${n.identifier} ${n.url}`);
+    if (n.type === 'footnoteDefinition') out.push(`fn ${n.identifier} ${JSON.stringify(bare(n))}`);
+    if (n.type === 'heading') out.push(`h${(n as { depth?: number }).depth} ${plainText(n)}`);
+    (n.children ?? []).forEach(walk);
+  };
+  walk(tree);
+  return out;
+}
+
+/**
+ * Parses `before` and `after` with the exporter's Markdown parser and requires that the only difference is the day
+ * log: one inserted block at one place (optionally `## Logs`, then the expected day heading, then ONE bullet list) or
+ * new items appended to one existing list, where every new item holds only paragraphs (inline: text, emphasis,
+ * strong, delete, inline code, breaks, http(s)/mailto links) and nested lists of the same shape. Definitions,
+ * footnote definitions and headings elsewhere must be unchanged. Throws DayLogRejected otherwise.
+ */
+export function checkDayLogShape(before: string, after: string, expect: ShapeExpectation): void {
+  const a = parseMarkdown(before).children ?? [];
+  const b = parseMarkdown(after).children ?? [];
+  let p = 0;
+  while (p < a.length && p < b.length && same(a[p], b[p])) p++;
+  let s = 0;
+  while (s < a.length - p && s < b.length - p && same(a[a.length - 1 - s], b[b.length - 1 - s])) s++;
+  const oldMid = a.slice(p, a.length - s);
+  const newMid = b.slice(p, b.length - s);
+  const added: MdNode[] = [];
+
+  if (oldMid.length === 0) {
+    const rest = [...newMid];
+    if (expect.logs) {
+      const h = rest.shift();
+      if (!h || h.type !== 'heading' || plainText(h) !== 'Logs') throw new DayLogRejected('the Logs heading is not where expected');
+      added.push(h);
+    }
+    if (expect.day) {
+      const h = rest.shift();
+      if (!h || h.type !== 'heading' || (h as { depth?: number }).depth !== expect.day.depth || plainText(h) !== expect.day.text) {
+        throw new DayLogRejected(`the day heading (${'#'.repeat(expect.day.depth)} ${expect.day.text}) is not where expected`);
+      }
+      added.push(h);
+    }
+    if (rest.length !== 1) {
+      throw new DayLogRejected(rest.length === 0 ? 'no list was added' : `the text would add ${rest.length} blocks, not one list`);
+    }
+    checkList(rest[0]);
+    added.push(rest[0]);
+  } else if (!expect.day && oldMid.length === 1 && newMid.length === 1 && oldMid[0].type === 'list' && newMid[0].type === 'list') {
+    const [o, n] = [oldMid[0], newMid[0]] as [MdNode & Record<string, unknown>, MdNode & Record<string, unknown>];
+    const oi = o.children ?? [];
+    const ni = n.children ?? [];
+    if (o.ordered !== n.ordered || o.spread !== n.spread || ni.length <= oi.length || !oi.every((x, i) => same(x, ni[i]))) {
+      throw new DayLogRejected('the text changes the page outside the new entry');
+    }
+    for (const item of ni.slice(oi.length)) checkItem(item);
+  } else {
+    throw new DayLogRejected(
+      expect.day
+        ? `the text changes the page outside the new entry, or the day heading (${'#'.repeat(expect.day.depth)} ${expect.day.text}) is missing`
+        : 'the text changes the page outside the new entry',
+    );
+  }
+
+  const wanted = [...landmarks({ type: 'root', children: a }), ...added.flatMap((x) => landmarks(x))].sort();
+  if (JSON.stringify(landmarks({ type: 'root', children: b }).sort()) !== JSON.stringify(wanted)) {
+    throw new DayLogRejected('the text changes definitions, footnotes or headings elsewhere on the page');
+  }
 }

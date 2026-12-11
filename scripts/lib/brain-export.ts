@@ -282,7 +282,7 @@ export function parseLimitProblem(text: string): string | null {
 
 // ─── Markdown structure (Sätteri mdast: the same parser the site renders with) ──
 
-type MdNode = {
+export type MdNode = {
   type: string;
   value?: string;
   url?: string;
@@ -294,7 +294,7 @@ type MdNode = {
 };
 
 /** GFM is on for the site (Sätteri's default); positions are UTF-16 offsets into the source. */
-const parseMarkdown = (markdown: string): MdNode => markdownToMdast(markdown, { features: { gfm: true } }) as MdNode;
+export const parseMarkdown = (markdown: string): MdNode => markdownToMdast(markdown, { features: { gfm: true } }) as MdNode;
 
 function walk(node: MdNode, visit: (n: MdNode) => void): void {
   visit(node);

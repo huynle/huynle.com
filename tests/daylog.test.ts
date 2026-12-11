@@ -126,7 +126,7 @@ describe('structure', () => {
     const text = ['## h2', '  ## nested h2', '   ```', '~~~', '> quote', '<div>x</div>', '===', '---', '- - x', '* * *', '#tag'].join('\n');
     const r = addDayLog('## Logs\n', DAY, text);
     expect(r.added.split('\n').slice(1)).toEqual([
-      '- \\## h2', '  - \\## nested h2', '  - \\```', '- \\~~~', '- \\> quote', '- \\<div>x</div>', '- \\===', '- \\---', '- \\- x', '- \\* * *', '- \\#tag',
+      '- \\## h2', '  - \\## nested h2', '  - \\```', '- \\~~~', '- \\> quote', '- \\<div>x\\</div>', '- \\===', '- \\---', '- \\- x', '- \\* * *', '- \\#tag',
     ]);
   });
 
@@ -180,7 +180,8 @@ describe('structure', () => {
   });
 });
 
-describe('npm run brain:daylog (CLI)', () => {
+// Each CLI spawn loads the exporter's Markdown parser (~1 s); several spawns per test.
+describe('npm run brain:daylog (CLI)', { timeout: 60_000 }, () => {
   const run = (stdin: string) => spawnSync(process.execPath, ['scripts/brain-daylog.ts'], { input: stdin, encoding: 'utf8' });
 
   it('prints {body, diff, unchanged} and exits 0', () => {

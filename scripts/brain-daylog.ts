@@ -14,9 +14,9 @@ process.on('uncaughtException', (err) => {
   console.error(`brain:daylog: ${err instanceof Error ? err.message : String(err)}`);
   process.exit(2);
 });
-function usage(message: string): never {
-  console.error(`brain:daylog: ${message}`);
-  console.error('stdin: {"body": "…", "text": "…", "date"?: "YYYY-MM-DD"}');
+function usage(message: string, hint = true): never {
+  // One line only: callers show it as the reason.
+  console.error(`brain:daylog: ${message.replace(/\s+/g, ' ')}${hint ? ' (stdin: {"body", "text", "date"?})' : ''}`);
   process.exit(2);
 }
 
@@ -55,6 +55,6 @@ try {
     2,
   );
 } catch (err) {
-  usage(err instanceof Error ? err.message : String(err));
+  usage(err instanceof Error ? err.message : String(err), false);
 }
 console.log(output);

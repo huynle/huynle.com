@@ -205,7 +205,7 @@ parsed Markdown; an attachment behind a link, a link reference or raw HTML fails
 URL may survive rewriting. Card, post and log names that need a `-<id>` suffix must not collide with any other
 name, whatever the id order. Only Brain project `wiki` (site-wiki) entries may use section `wiki` or a `wiki/` path.
 
-**Pre-flight (`npm run brain:lint`):** agents check a draft before saving it to Brain (harness skill `site-log`).
+**Pre-flight (`npm run brain:lint`):** agents check a draft before saving it to Brain (harness skill `huynle-site`).
 It reads ONE candidate as JSON on stdin and runs the exporter's own per-entry checks (`lintCandidate()` in
 `scripts/lib/brain-export.ts`: size, parser limits, safety lint, `metadata.site`, and the kind's rules: log
 `project:` tags / Brain project and title slug, card `Project:` title and slug, post/wiki Brain project and path).
@@ -228,7 +228,8 @@ with one heading per day, `### Sat 11/02/2024`, oldest first. `scripts/lib/daylo
 deterministically, so agents can do "log to the Yaesu page: …" without hand-editing Markdown. Input on stdin:
 `{"body": "<the entry body>", "text": "<lines>", "date"?: "YYYY-MM-DD"}`; output `{"body", "diff", "added",
 "unchanged", "offset", "insert", "length", "fnv1a", "newLength", "newFnv1a"}` with exit 0, or exit 2 with a one-line
-message on bad input, more than 1 MiB or any other error (the only exit codes are 0 and 2). Rules:
+message on bad input, more than 1 MiB, a rejection by the allowlist or any other error (the only exit codes are 0
+and 2; stderr is always one line). Rules:
 
 - The default day is **today in America/Denver** (Huy's timezone), not UTC.
 - The Logs section is the first `Log`/`Logs` heading (ATX, closed ATX `## Logs ##`, or setext), outside code fences,
@@ -240,9 +241,18 @@ message on bad input, more than 1 MiB or any other error (the only exit codes ar
 - Blank lines around a new day heading follow the page's latest day. Bullets are always `- ` (Huy, 2026-12-11; a
   one-time tidy-up of the older `+` pages is a separate job).
 - Every text line is plain bullet text: a leading list marker becomes `- `, an indented line (not the first) becomes a
-  nested `  - `, and a leading `#`, `>`, `<`, fence, list marker, rule or setext-underline character is
-  backslash-escaped. So the text can never add a heading, code block, quote, HTML block or rule (tested by rendering
-  all 15 pages through the site's Markdown pipeline).
+  nested `  - `. Escaping (outside code spans): every `<` except an autolink (`<https://…>`, `<mailto:…>`), every
+  `[^`, a leading `[` that doesn't open an inline link, and a leading `#`, `>`, fence, list marker or rule character.
+  Inline links (`[text](https://…)`), bare URLs, code spans and emphasis keep working.
+- **Structural allowlist (the real guard):** `checkDayLogShape` parses the old and new body with the exporter's
+  Markdown parser and requires that the only difference is the day log: one inserted block (optionally `## Logs`,
+  then the expected day heading, then ONE bullet list) or new items appended to one existing list. New items may hold
+  only paragraphs and nested bullet lists; inline content only text, emphasis, strong, strikethrough, inline code,
+  line breaks and http(s)/mailto links. No raw HTML, images, link/footnote definitions or references, task boxes,
+  tables or code blocks, and definitions, footnotes and headings elsewhere must be unchanged. Anything else is
+  rejected (exit 2, `brain:daylog: rejected: <reason>`), so nothing is written. `tests/daylog-build.test.ts` runs a
+  hostile corpus through a real `astro build` (skip with `SKIP_BUILD_TESTS=1`): the page outside the new day block
+  is byte-identical to the baseline.
 - Fences follow CommonMark (closing fence: same character, at least as long, no info string); fences nested in list
   items may be indented.
 - Every existing line keeps its own line ending; new lines take the ending of the line they follow.
