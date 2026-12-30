@@ -1,0 +1,717 @@
+namespace huynle_site
+
+pub const SITE_TITLE: str = "Huy Le"
+pub const SITE_DESCRIPTION: str = "A blog on hardware and software development — lessons learned, active projects, workshop notes, adventures, and occasional write-ups by Huy Le."
+pub const SITE_ORIGIN: str = "https://huynle.com"
+pub const GITHUB_URL: str = "https://github.com/huynle"
+pub const DEFAULT_OG_IMAGE: str = "/og/default.png"
+pub const COPYRIGHT_YEAR: str = "2026"
+
+@derive(Copy, Eq, Show)
+pub struct Date {
+    pub year: u32
+    pub month: u8
+    pub day: u8
+}
+
+pub fn Date.sort_key(d: Date) -> u64 {
+    d.year.to_u64() * 10000u64 + d.month.to_u64() * 100u64 + d.day.to_u64()
+}
+
+pub fn Date.cmp(a: Date, b: Date) -> Ordering {
+    let ka = a.sort_key()
+    let kb = b.sort_key()
+    if ka < kb { .Less } else if ka > kb { .Greater } else { .Equal }
+}
+
+priv fn push_pad2(mut out: std.bytes.Bytes, n: u64) {
+    if n < 10u64 { out.push_byte('0') }
+    out.push_u64(n)
+}
+
+priv fn push_pad4(mut out: std.bytes.Bytes, n: u64) {
+    if n < 1000u64 { out.push_byte('0') }
+    if n < 100u64 { out.push_byte('0') }
+    if n < 10u64 { out.push_byte('0') }
+    out.push_u64(n)
+}
+
+pub fn pad2(n: u64) -> str {
+    let out = std.bytes.Bytes.with_capacity(4u64)
+    push_pad2(mut out, n)
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+pub fn Date.iso(d: Date) -> str {
+    let out = std.bytes.Bytes.with_capacity(10u64)
+    push_pad4(mut out, d.year.to_u64())
+    out.push_byte('-')
+    push_pad2(mut out, d.month.to_u64())
+    out.push_byte('-')
+    push_pad2(mut out, d.day.to_u64())
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+priv fn month_name(m: u8) -> str {
+    match m {
+        1u8 => "Jan",
+        2u8 => "Feb",
+        3u8 => "Mar",
+        4u8 => "Apr",
+        5u8 => "May",
+        6u8 => "Jun",
+        7u8 => "Jul",
+        8u8 => "Aug",
+        9u8 => "Sep",
+        10u8 => "Oct",
+        11u8 => "Nov",
+        12u8 => "Dec",
+        _ => "Jan",
+    }
+}
+
+priv fn weekday_name(y_in: u32, m: u8, d: u8) -> str {
+    let t: [u64; 12] = [0u64, 3u64, 2u64, 5u64, 0u64, 3u64, 5u64, 1u64, 4u64, 6u64, 2u64, 4u64]
+    let y = if m < 3u8 { y_in.to_u64() - 1u64 } else { y_in.to_u64() }
+    let mi = if m >= 1u8 && m <= 12u8 { (m - 1u8).to_u64() } else { 0u64 }
+    let dow = (y + y / 4u64 - y / 100u64 + y / 400u64 + t[mi] + d.to_u64()) % 7u64
+    match dow {
+        0u64 => "Sun",
+        1u64 => "Mon",
+        2u64 => "Tue",
+        3u64 => "Wed",
+        4u64 => "Thu",
+        5u64 => "Fri",
+        _ => "Sat",
+    }
+}
+
+pub fn Date.display(d: Date) -> str {
+    let out = std.bytes.Bytes.with_capacity(11u64)
+    push_pad2(mut out, d.day.to_u64())
+    out.push_byte(' ')
+    out.push_str(month_name(d.month))
+    out.push_byte(' ')
+    push_pad4(mut out, d.year.to_u64())
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+pub fn Date.rfc822(d: Date) -> str {
+    let out = std.bytes.Bytes.with_capacity(29u64)
+    out.push_str(weekday_name(d.year, d.month, d.day))
+    out.push_str(", ")
+    push_pad2(mut out, d.day.to_u64())
+    out.push_byte(' ')
+    out.push_str(month_name(d.month))
+    out.push_byte(' ')
+    push_pad4(mut out, d.year.to_u64())
+    out.push_str(" 00:00:00 GMT")
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+priv fn parse_digits(s: str, start: u64, len: u64) -> Option<u64> {
+    if start + len > s.len() { return .None }
+    let acc: u64 = 0u64
+    for i in start..(start + len) {
+        let b = s.byte(i)
+        if b < '0' || b > '9' { return .None }
+        acc = acc * 10u64 + (b - '0').to_u64()
+    }
+    .Some(acc)
+}
+
+pub fn parse_date(raw: str) -> Option<Date> {
+    let s = raw.trim()
+    if s.len() < 10u64 { return .None }
+    if s.byte(4u64) != '-' || s.byte(7u64) != '-' { return .None }
+    let .Some(y) = parse_digits(s, 0u64, 4u64) else { return .None }
+    let .Some(m) = parse_digits(s, 5u64, 2u64) else { return .None }
+    let .Some(d) = parse_digits(s, 8u64, 2u64) else { return .None }
+    if y < 1970u64 || m < 1u64 || m > 12u64 || d < 1u64 || d > 31u64 { return .None }
+    .Some(Date { year: y.to_u32(), month: m.to_u8(), day: d.to_u8() })
+}
+
+pub fn cmp_str_asc(a: str, b: str) -> Ordering {
+    let na = a.len()
+    let nb = b.len()
+    let lim = if na < nb { na } else { nb }
+    for i in 0..lim {
+        let ba = a.byte(i)
+        let bb = b.byte(i)
+        if ba < bb { return .Less }
+        if ba > bb { return .Greater }
+    }
+    if na < nb { .Less } else if na > nb { .Greater } else { .Equal }
+}
+
+priv fn to_lower_byte(b: u8) -> u8 {
+    if b >= 'A' && b <= 'Z' { b + 32u8 } else { b }
+}
+
+pub fn cmp_str_ci(a: str, b: str) -> Ordering {
+    let na = a.len()
+    let nb = b.len()
+    let lim = if na < nb { na } else { nb }
+    for i in 0..lim {
+        let ba = to_lower_byte(a.byte(i))
+        let bb = to_lower_byte(b.byte(i))
+        if ba < bb { return .Less }
+        if ba > bb { return .Greater }
+    }
+    if na < nb { .Less } else if na > nb { .Greater } else { cmp_str_asc(a, b) }
+}
+
+pub fn slugify_topic(name: str) -> str {
+    let trimmed = name.trim()
+    let out = std.bytes.Bytes.with_capacity(trimmed.len())
+    let prev_dash = true
+    for i in 0..trimmed.len() {
+        let b = to_lower_byte(trimmed.byte(i))
+        let is_alnum = (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9')
+        if is_alnum {
+            out.push_byte(b)
+            prev_dash = false
+        } else if !prev_dash {
+            out.push_byte('-')
+            prev_dash = true
+        }
+    }
+    while out.len() > 0u64 && out.byte(out.len() - 1u64) == '-' {
+        out.truncate(out.len() - 1u64)
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+pub fn is_nav_current(path: str, href: str) -> bool {
+    let section = if path.starts_with("/posts/wiki/") {
+        let tail = path[11u64..path.len()].clone()
+        "/wiki${tail}"
+    } else {
+        path.clone()
+    }
+    section == href || (href != "/" && section.starts_with(href))
+}
+
+priv fn strip_fenced_code(markdown: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(markdown.len())
+    let in_fence = false
+    let fence_char: u8 = 0u8
+    let fence_len: u64 = 0u64
+    let lines = markdown.lines()
+    for i in 0..lines.len() {
+        let line = lines[i]
+        let trimmed = line.trim()
+        let is_fence = false
+        if trimmed.len() >= 3u64 {
+            let b0 = trimmed.byte(0u64)
+            if b0 == '`' || b0 == '~' {
+                let run: u64 = 0u64
+                while run < trimmed.len() && trimmed.byte(run) == b0 { run += 1u64 }
+                if run >= 3u64 {
+                    if !in_fence {
+                        in_fence = true
+                        fence_char = b0
+                        fence_len = run
+                        is_fence = true
+                    } else if b0 == fence_char && run >= fence_len && trimmed[run..trimmed.len()].trim().is_empty() {
+                        in_fence = false
+                        is_fence = true
+                    }
+                }
+            }
+        }
+        if is_fence || in_fence {
+            out.push_byte(' ')
+        } else {
+            out.push_str(line)
+            out.push_byte('\n')
+        }
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+pub fn reading_time(markdown: str) -> u64 {
+    let prose = strip_fenced_code(markdown)
+    let words: u64 = 0u64
+    let in_word = false
+    for i in 0..prose.len() {
+        let b = prose.byte(i)
+        let sep = b <= 32u8 || b == '#' || b == '>' || b == '*' || b == '_' || b == '`'
+            || b == '[' || b == ']' || b == '(' || b == ')' || b == '!' || b == '-'
+        if sep {
+            in_word = false
+        } else if !in_word {
+            words += 1u64
+            in_word = true
+        }
+    }
+    let mins = (words + 110u64) / 220u64
+    if mins < 1u64 { 1u64 } else { mins }
+}
+
+priv fn find_matching_bracket(s: str, open: u64) -> Option<u64> {
+    let depth: u64 = 0u64
+    let i = open
+    while i < s.len() {
+        let b = s.byte(i)
+        if b == '\\' && i + 1u64 < s.len() {
+            i += 2u64
+            continue
+        }
+        if b == '[' { depth += 1u64 }
+        else if b == ']' {
+            if depth <= 1u64 { return .Some(i) }
+            depth -= 1u64
+        }
+        i += 1u64
+    }
+    .None
+}
+
+priv fn find_closing_paren(s: str, open: u64) -> Option<u64> {
+    let depth: u64 = 0u64
+    let i = open
+    while i < s.len() {
+        let b = s.byte(i)
+        if b == '\\' && i + 1u64 < s.len() {
+            i += 2u64
+            continue
+        }
+        if b == '(' { depth += 1u64 }
+        else if b == ')' {
+            if depth <= 1u64 { return .Some(i) }
+            depth -= 1u64
+        }
+        i += 1u64
+    }
+    .None
+}
+
+priv fn strip_md_images_and_unwrap_links(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    let i: u64 = 0u64
+    let n = s.len()
+    while i < n {
+        let b = s.byte(i)
+        if b == '!' && i + 1u64 < n && s.byte(i + 1u64) == '[' {
+            if find_matching_bracket(s, i + 1u64) is .Some(close_b) {
+                if close_b + 1u64 < n && s.byte(close_b + 1u64) == '(' {
+                    if find_closing_paren(s, close_b + 1u64) is .Some(close_p) {
+                        out.push_byte(' ')
+                        i = close_p + 1u64
+                        continue
+                    }
+                }
+            }
+        }
+        if b == '[' {
+            if find_matching_bracket(s, i) is .Some(close_b) {
+                if close_b + 1u64 < n && s.byte(close_b + 1u64) == '(' {
+                    if find_closing_paren(s, close_b + 1u64) is .Some(close_p) {
+                        out.push_str(s[(i + 1u64)..close_b])
+                        i = close_p + 1u64
+                        continue
+                    }
+                }
+            }
+        }
+        out.push_byte(b)
+        i += 1u64
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+priv fn strip_html_tags(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    let i: u64 = 0u64
+    let n = s.len()
+    while i < n {
+        if s.byte(i) == '<' {
+            let close = s.find_from(">", i + 1u64) ?? n
+            if close < n {
+                out.push_byte(' ')
+                i = close + 1u64
+                continue
+            }
+        }
+        out.push_byte(s.byte(i))
+        i += 1u64
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+pub fn extract_search_text(markdown: str, max_len: u64) -> str {
+    let step1 = strip_fenced_code(markdown)
+    let step2 = strip_md_images_and_unwrap_links(step1)
+    let step3 = strip_html_tags(step2)
+    let out = std.bytes.Bytes.with_capacity(step3.len())
+    let prev_space = true
+    for i in 0..step3.len() {
+        let b = step3.byte(i)
+        let is_ws = b <= 32u8 || b == '#' || b == '>' || b == '*' || b == '_' || b == '`' || b == '~' || b == '|'
+        if is_ws {
+            if !prev_space {
+                out.push_byte(' ')
+                prev_space = true
+            }
+        } else {
+            out.push_byte(b)
+            prev_space = false
+        }
+    }
+    let cleaned = std.text.from_utf8_lossy(out.view_of()).trim()
+    if cleaned.len() <= max_len { return cleaned }
+    let cut_pos = cleaned.floor_char_boundary(max_len)
+    let cut = cleaned[0u64..cut_pos].clone()
+    let last_space: u64 = 0u64
+    let found_space = false
+    for i in 0..cut.len() {
+        if cut.byte(i) == ' ' {
+            last_space = i
+            found_space = true
+        }
+    }
+    if found_space && last_space * 10u64 > max_len * 7u64 {
+        cut[0u64..last_space].clone().trim()
+    } else {
+        cut.trim()
+    }
+}
+
+priv fn ln_approx(x_in: f64) -> f64 {
+    if x_in <= 0.0 { return 0.0 }
+    let x = x_in
+    let k: i64 = 0
+    while x > 1.5 {
+        x = x / 2.0
+        k += 1
+    }
+    while x < 0.75 {
+        x = x * 2.0
+        k -= 1
+    }
+    let y = (x - 1.0) / (x + 1.0)
+    let y2 = y * y
+    let sum = y + (y * y2) / 3.0 + (y * y2 * y2) / 5.0 + (y * y2 * y2 * y2) / 7.0 + (y * y2 * y2 * y2 * y2) / 9.0
+    2.0 * sum + k.to_f64() * 0.6931471805599453
+}
+
+pub fn tag_size_tier(count: u64, min_count: u64, max_count: u64) -> u8 {
+    let log_min = ln_approx(min_count.to_f64())
+    let log_max = ln_approx((max_count + 1u64).to_f64())
+    let span = log_max - log_min
+    let weight = if span > 0.0 { (ln_approx(count.to_f64()) - log_min) / span } else { 0.0 }
+    let size_rem = 0.84 + (1.32 - 0.84) * weight
+    if size_rem >= 1.22 { 5u8 }
+    else if size_rem >= 1.12 { 4u8 }
+    else if size_rem >= 1.02 { 3u8 }
+    else if size_rem >= 0.92 { 2u8 }
+    else { 1u8 }
+}
+
+// ── Domain structs ───────────────────────────────────────────────────────────
+
+@derive(Copy, Eq, Show)
+pub enum ProjectStatus {
+    Active
+    Paused
+    Shipped
+}
+
+pub fn ProjectStatus.as_str(s: ProjectStatus) -> str {
+    match s {
+        .Active => "active",
+        .Paused => "paused",
+        .Shipped => "shipped",
+    }
+}
+
+pub fn ProjectStatus.rank(s: ProjectStatus) -> u8 {
+    match s {
+        .Active => 0u8,
+        .Paused => 1u8,
+        .Shipped => 2u8,
+    }
+}
+
+pub struct ProjectLink {
+    pub label: str
+    pub url: str
+}
+
+pub struct TocHeading {
+    pub depth: u8
+    pub slug: str
+    pub text: str
+}
+
+pub struct Post {
+    pub id: str
+    pub title: str
+    pub date: Date
+    pub lastmod: Option<Date>
+    pub summary: str
+    pub tags: Vec<str>
+    pub draft: bool
+    pub section: str
+    pub project_topics: Vec<str>
+    pub workshop_topics: Vec<str>
+    pub adventure_topics: Vec<str>
+    pub archived: bool
+    pub body: str
+    pub html: str
+    pub headings: Vec<TocHeading>
+}
+
+pub fn Post.effective_date(p: Post) -> Date {
+    p.lastmod ?? p.date
+}
+
+pub struct Project {
+    pub id: str
+    pub title: str
+    pub status: ProjectStatus
+    pub summary: str
+    pub links: Vec<ProjectLink>
+    pub updated: Date
+    pub body: str
+    pub html: str
+}
+
+pub struct LogEntry {
+    pub id: str
+    pub title: str
+    pub date: Date
+    pub project: str
+    pub summary: str
+    pub body: str
+    pub html: str
+}
+
+pub struct NowDoc {
+    pub updated: Date
+    pub body: str
+    pub html: str
+}
+
+pub struct TaxonomyGroup {
+    pub name: str
+    pub slug: str
+    pub post_indices: Vec<u64>
+}
+
+pub struct TagCloudItem {
+    pub name: str
+    pub slug: str
+    pub count: u64
+    pub tier: u8
+}
+
+pub struct YearGroup {
+    pub year: u32
+    pub post_indices: Vec<u64>
+}
+
+pub struct SectionCrumb {
+    pub href: str
+    pub label: str
+}
+
+pub fn post_section_crumb(p: Post) -> SectionCrumb {
+    if p.section == "traveling" { return SectionCrumb { href: "/adventures/", label: "Adventures" } }
+    if p.section == "wiki" { return SectionCrumb { href: "/wiki/", label: "Wiki" } }
+    if !p.workshop_topics.is_empty() { return SectionCrumb { href: "/workshop/", label: "Workshop" } }
+    if !p.project_topics.is_empty() || p.section == "projs" {
+        return SectionCrumb { href: "/projects/", label: "Projects" }
+    }
+    SectionCrumb { href: "/posts/", label: "Posts" }
+}
+
+pub fn post_search_section(p: Post) -> str {
+    if !p.workshop_topics.is_empty() && p.project_topics.is_empty() { return "Workshop" }
+    if p.section == "projs" { return "Projects" }
+    if p.section == "traveling" { return "Adventures" }
+    if p.section == "wiki" { return "Wiki" }
+    "Posts"
+}
+
+pub fn sort_post_indices_by_date_desc(posts: [Post]) -> Vec<u64> {
+    let idx: Vec<u64> = []
+    for i in 0..posts.len() { idx.push(i) }
+    idx.sort_by { a, b =>
+        let da = posts[a].date.sort_key()
+        let db = posts[b].date.sort_key()
+        if db > da { .Greater }
+        else if db < da { .Less }
+        else { cmp_str_asc(posts[a].id, posts[b].id) }
+    }
+    idx
+}
+
+pub fn sort_post_indices_by_lastmod_desc(posts: [Post]) -> Vec<u64> {
+    let idx: Vec<u64> = []
+    for i in 0..posts.len() { idx.push(i) }
+    idx.sort_by { a, b =>
+        let la = posts[a].effective_date().sort_key()
+        let lb = posts[b].effective_date().sort_key()
+        if lb > la { .Greater }
+        else if lb < la { .Less }
+        else {
+            let da = posts[a].date.sort_key()
+            let db = posts[b].date.sort_key()
+            if db > da { .Greater }
+            else if db < da { .Less }
+            else { cmp_str_asc(posts[a].id, posts[b].id) }
+        }
+    }
+    idx
+}
+
+pub fn sort_projects(mut projects: Vec<Project>) {
+    projects.sort_by { a, b =>
+        let ra = a.status.rank()
+        let rb = b.status.rank()
+        if ra < rb { .Less }
+        else if ra > rb { .Greater }
+        else {
+            let ua = a.updated.sort_key()
+            let ub = b.updated.sort_key()
+            if ub > ua { .Greater }
+            else if ub < ua { .Less }
+            else { cmp_str_asc(a.id, b.id) }
+        }
+    }
+}
+
+pub fn sort_logs(mut logs: Vec<LogEntry>) {
+    logs.sort_by { a, b =>
+        let da = a.date.sort_key()
+        let db = b.date.sort_key()
+        if db > da { .Greater }
+        else if db < da { .Less }
+        else { cmp_str_asc(a.id, b.id) }
+    }
+}
+
+pub fn group_taxonomy_indices(
+    posts: [Post],
+    ordered_indices: [u64],
+    extract: Post -> [str],
+) -> Vec<TaxonomyGroup> {
+    let slug_to_pos = Map.new<str, u64>()
+    let groups: Vec<TaxonomyGroup> = []
+    for oi in 0..ordered_indices.len() {
+        let pi = ordered_indices[oi]
+        let seen = Set.new<str>()
+        let raws = extract(posts[pi])
+        for ri in 0..raws.len() {
+            let name = raws[ri].trim()
+            let slug = slugify_topic(name)
+            if slug.is_empty() || seen.contains(slug) { continue }
+            let _ = seen.insert(slug.clone())
+            if slug_to_pos.lookup(slug) is .Some(pos) {
+                groups[pos].post_indices.push(pi)
+            } else {
+                let pos = groups.len()
+                slug_to_pos.insert(slug.clone(), pos)
+                groups.push(TaxonomyGroup {
+                    name: name.clone(),
+                    slug,
+                    post_indices: [pi],
+                })
+            }
+        }
+    }
+    groups.sort_by { a, b => cmp_str_ci(a.name, b.name) }
+    groups
+}
+
+pub fn build_tag_cloud(groups: [TaxonomyGroup]) -> Vec<TagCloudItem> {
+    if groups.is_empty() { return [] }
+    let min_c = groups[0].post_indices.len()
+    let max_c = min_c
+    for i in 1..groups.len() {
+        let c = groups[i].post_indices.len()
+        if c < min_c { min_c = c }
+        if c > max_c { max_c = c }
+    }
+    let out: Vec<TagCloudItem> = []
+    for i in 0..groups.len() {
+        let g = groups[i]
+        let c = g.post_indices.len()
+        out.push(TagCloudItem {
+            name: g.name.clone(),
+            slug: g.slug.clone(),
+            count: c,
+            tier: tag_size_tier(c, min_c, max_c),
+        })
+    }
+    out
+}
+
+pub fn group_by_year_indices(posts: [Post], by_date_desc: [u64]) -> Vec<YearGroup> {
+    let groups: Vec<YearGroup> = []
+    for i in 0..by_date_desc.len() {
+        let pi = by_date_desc[i]
+        let yr = posts[pi].date.year
+        let found = for gi in 0..groups.len() {
+            if groups[gi].year == yr {
+                groups[gi].post_indices.push(pi)
+                break true
+            }
+        } else { false }
+        if !found {
+            groups.push(YearGroup { year: yr, post_indices: [pi] })
+        }
+    }
+    groups.sort_by { a, b =>
+        if b.year > a.year { .Greater }
+        else if b.year < a.year { .Less }
+        else { .Equal }
+    }
+    groups
+}
+
+@derive(Copy)
+pub struct AdjacentPosts {
+    pub prev: Option<u64>
+    pub next: Option<u64>
+}
+
+pub fn get_adjacent_post_indices(posts: [Post], by_date_desc: [u64], target_idx: u64) -> AdjacentPosts {
+    let sec = posts[target_idx].section
+    let in_sec: Vec<u64> = []
+    for i in 0..by_date_desc.len() {
+        let pi = by_date_desc[i]
+        if posts[pi].section == sec { in_sec.push(pi) }
+    }
+    let pool = if in_sec.len() > 1u64 { in_sec } else {
+        let copy: Vec<u64> = []
+        for i in 0..by_date_desc.len() { copy.push(by_date_desc[i]) }
+        copy
+    }
+    let found_pos: Option<u64> = for i in 0..pool.len() {
+        if pool[i] == target_idx {
+            break .Some(i)
+        }
+    } else { .None }
+    let .Some(pos) = found_pos else { return AdjacentPosts { prev: .None, next: .None } }
+    let next: Option<u64> = if pos > 0u64 { .Some(pool[pos - 1u64]) } else { .None }
+    let prev: Option<u64> = if pos + 1u64 < pool.len() { .Some(pool[pos + 1u64]) } else { .None }
+    AdjacentPosts { prev, next }
+}
+
+pub struct SiteData {
+    pub posts: Vec<Post>
+    pub posts_by_date: Vec<u64>
+    pub posts_by_lastmod: Vec<u64>
+    pub projects: Vec<Project>
+    pub logs: Vec<LogEntry>
+    pub now: NowDoc
+    pub project_topics: Vec<TaxonomyGroup>
+    pub workshop_topics: Vec<TaxonomyGroup>
+    pub adventure_topics: Vec<TaxonomyGroup>
+    pub tags: Vec<TaxonomyGroup>
+    pub tag_cloud: Vec<TagCloudItem>
+    pub project_titles: Map<str, str>
+}

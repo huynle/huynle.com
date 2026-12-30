@@ -1,0 +1,176 @@
+namespace huynle_site
+
+test "parse_date and date formatters" {
+    let parsed = parse_date("2026-10-20")
+    assert parsed is .Some(_)
+    let .Some(d) = parsed else { return }
+    assert d.iso() == "2026-10-20"
+    assert d.display() == "20 Oct 2026"
+    assert d.rfc822() == "Tue, 20 Oct 2026 00:00:00 GMT"
+}
+
+test "slugify_topic normalizes punctuation and whitespace" {
+    assert slugify_topic("3D Printers") == "3d-printers"
+    assert slugify_topic("K40 Laser") == "k40-laser"
+    assert slugify_topic("ham_radio") == "ham-radio"
+    assert slugify_topic("  power  supply! ") == "power-supply"
+}
+
+test "is_nav_current marks wiki under /posts/wiki/ as Wiki not Posts" {
+    assert is_nav_current("/posts/wiki/t1agybfi/", "/wiki/")
+    assert !is_nav_current("/posts/wiki/t1agybfi/", "/posts/")
+    assert is_nav_current("/posts/hello-new-site/", "/posts/")
+    assert !is_nav_current("/logbook/", "/log/")
+    assert is_nav_current("/", "/")
+    assert !is_nav_current("/log/x/", "/")
+}
+
+test "reading_time ignores code fences and has min 1" {
+    assert reading_time("") == 1u64
+    assert reading_time("hello world") == 1u64
+}
+
+test "extract_search_text strips fences images tags and markdown" {
+    let md = "# Heading\n\nSee [Klipper](https://example.com) ![alt](pic.png) <b>bold</b>.\n```sh\necho secret\n```"
+    assert extract_search_text(md, 600u64) == "Heading See Klipper bold ."
+}
+
+test "slugify_heading matches github-slugger day headings" {
+    assert slugify_heading("Fri 12/11/2026") == "fri-12112026"
+    assert slugify_heading("First part") == "first-part"
+    assert slugify_heading("How it works?") == "how-it-works"
+    assert slugify_heading("Merging vs.\u{00a0}Rebasing") == "merging-vsrebasing"
+}
+
+test "render_markdown sanitizes unsafe html and attributes" {
+    let assets = Map.new<str, str>()
+    let bad = "<script>alert(1)</script>\n\n<iframe src=\"https://evil.example\"></iframe>\n\n<p style=\"color:red\" onclick=\"x()\">Safe</p>\n\n[x](javascript:alert(1)) <a href=\"jav&#x61;script:alert(1)\">y</a>\n\n<svg onload=\"alert(1)\"><circle r=\"1\"/></svg>\n\n<details ontoggle=\"x()\"><summary>More</summary>Text</details>\n\nLine<br />two <sup>1</sup> <u>u</u>"
+    let r = render_markdown(bad, assets)
+    assert !r.html.contains("<script")
+    assert !r.html.contains("<iframe")
+    assert !r.html.contains("<svg")
+    assert !r.html.contains("style=")
+    assert !r.html.contains("onclick")
+    assert !r.html.contains("ontoggle")
+    assert !r.html.contains("javascript:")
+    assert r.html.contains("Safe")
+    assert r.html.contains("<br>")
+    assert r.html.contains("<sup>1</sup>")
+    assert r.html.contains("<u>u</u>")
+    assert r.html.contains("<details>")
+    assert r.html.contains("<summary>More</summary>")
+}
+
+test "render_markdown highlights code with dracula classes and zero inline styles" {
+    let assets = Map.new<str, str>()
+    let src = "```js\nconst a = 1;\n```\n"
+    let r = render_markdown(src, assets)
+    assert r.html.contains("<pre class=\"astro-code dracula\" tabindex=\"0\" data-language=\"js\">")
+    assert r.html.contains("<span class=\"line\">")
+    assert r.html.contains("class=\"sk-")
+    assert !r.html.contains("style=")
+}
+
+test "render_markdown rewrites brain asset images and extracts headings and footnotes" {
+    let assets = Map.new<str, str>()
+    assets.insert("abc.webp", "/assets/abc.1234567890ab.webp")
+    let src = "## First part\n\nSee![Photo](../../../assets/brain/abc.webp \"Cap\") and note[^1].\n\n### Sub part\n\n[^1]: Footnote body.\n"
+    let r = render_markdown(src, assets)
+    assert r.html.contains("src=\"/assets/abc.1234567890ab.webp\"")
+    assert r.html.contains("<h2 id=\"first-part\">First part</h2>")
+    assert r.html.contains("<h3 id=\"sub-part\">Sub part</h3>")
+    assert r.html.contains("href=\"#user-content-fn-1\"")
+    assert r.html.contains("id=\"user-content-fn-1\"")
+    assert r.headings.len() == 2u64
+    assert r.headings[0].slug == "first-part"
+    assert r.headings[1].slug == "sub-part"
+}
+
+test "parse_post_file and parse_project_file parse yaml frontmatter" {
+    let assets = Map.new<str, str>()
+    let raw_post = "---\ntitle: \"Hello, new site\"\ndate: 2026-10-20\nlastmod: 2026-12-10\nsummary: \"A short summary.\"\ntags: [\"meta\", \"site\"]\nprojectTopics: [\"homelab\"]\narchived: false\n---\n\n## Intro\n\nBody text.\n"
+    let post = parse_post_file("hello-new-site", raw_post, assets)?
+    assert post.title == "Hello, new site"
+    assert post.date.iso() == "2026-10-20"
+    assert post.tags.len() == 2u64
+    assert post.project_topics.len() == 1u64
+    assert !post.draft
+
+    let raw_proj = "---\ntitle: \"Brain\"\nstatus: active\nsummary: \"Memory system\"\nlinks:\n  - label: \"Source\"\n    url: \"https://github.com/huynle/brain\"\nupdated: 2026-12-08\nbrainId: \"aiw9q8j0\"\n---\n\nCard body.\n"
+    let proj = parse_project_file("brain", raw_proj, assets)?
+    assert proj.title == "Brain"
+    assert proj.status is .Active
+    assert proj.links.len() == 1u64
+    assert proj.links[0].label == "Source"
+    assert proj.links[0].url == "https://github.com/huynle/brain"
+}
+
+test "render_rss_xml and render_search_index_json include posts and logs" {
+    let d = Date { year: 2026u32, month: 10u8, day: 20u8 }
+    let post = Post {
+        id: "hello",
+        title: "Hello & World",
+        date: d,
+        lastmod: .None,
+        summary: "Summary text",
+        tags: ["meta"],
+        draft: false,
+        section: "posts",
+        project_topics: [],
+        workshop_topics: [],
+        adventure_topics: [],
+        archived: false,
+        body: "Body words here.",
+        html: "<p>Body words here.</p>",
+        headings: [],
+    }
+    let proj = Project {
+        id: "brain",
+        title: "Brain",
+        status: .Active,
+        summary: "Brain summary",
+        links: [],
+        updated: d,
+        body: "Card body",
+        html: "<p>Card body</p>",
+    }
+    let log = LogEntry {
+        id: "2026-12-10-shipped",
+        title: "Shipped",
+        date: Date { year: 2026u32, month: 12u8, day: 10u8 },
+        project: "brain",
+        summary: "Shipped log",
+        body: "Log body",
+        html: "<p>Log body</p>",
+    }
+    let titles = Map.new<str, str>()
+    titles.insert("brain", "Brain")
+    let data = SiteData {
+        posts: [post],
+        posts_by_date: [0u64],
+        posts_by_lastmod: [0u64],
+        projects: [proj],
+        logs: [log],
+        now: NowDoc { updated: d, body: "Now body", html: "<p>Now body</p>" },
+        project_topics: [],
+        workshop_topics: [],
+        adventure_topics: [],
+        tags: [],
+        tag_cloud: [],
+        project_titles: titles,
+    }
+    let rss = render_rss_xml(data)
+    assert rss.contains("<rss version=\"2.0\"")
+    assert rss.contains("Hello &amp; World")
+    assert rss.contains("https://huynle.com/posts/hello/")
+    assert rss.contains("Brain: Shipped")
+    assert rss.contains("https://huynle.com/log/2026-12-10-shipped/")
+    assert rss.contains("<language>en</language>")
+
+    let idx = render_search_index_json(data)
+    assert idx.contains("\"/posts/hello/\"")
+    assert idx.contains("\"/projects/brain/\"")
+    assert idx.contains("\"/log/2026-12-10-shipped/\"")
+    assert idx.contains("\"/now/\"")
+    assert idx.contains("\"/about/\"")
+}

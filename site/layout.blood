@@ -1,0 +1,579 @@
+namespace huynle_site
+
+pub struct PageMeta {
+    pub title: str = ""
+    pub description: str = ""
+    pub og_type: str = "website"
+    pub noindex: bool = false
+}
+
+pub fn add_site_page(
+    mut site: web.build.Site,
+    route: str,
+    css_url: str,
+    meta: PageMeta,
+    body: (mut web.View<()>) -> (),
+) {
+    let full_title = if meta.title.is_empty() {
+        "${SITE_TITLE} — hardware & software"
+    } else {
+        "${meta.title} · ${SITE_TITLE}"
+    }
+    let desc = if meta.description.is_empty() { SITE_DESCRIPTION } else { meta.description.clone() }
+    let canonical = if meta.noindex { "" } else { site.canonical(route) }
+
+    let more: Vec<web.Head.Tag> = []
+    more.push(web.Head.Tag.script("/js/site.js", false))
+    let icon_tag = web.Head.Tag.link("icon", "/img/favicon.png")
+    more.push(web.Head.Tag.attr(move icon_tag, "type", "image/png"))
+    more.push(web.Head.Tag.link("sitemap", "/sitemap.xml"))
+    let rss_tag = web.Head.Tag.link("alternate", "/rss.xml")
+    let rss_typed = web.Head.Tag.attr(move rss_tag, "type", "application/rss+xml")
+    more.push(web.Head.Tag.attr(move rss_typed, "title", "${SITE_TITLE} — Writing"))
+
+    let head = web.Head {
+        title: full_title,
+        description: desc,
+        canonical,
+        viewport: "width=device-width, initial-scale=1",
+        color_scheme: "light dark",
+        theme_color: "#ffffff",
+        styles: [css_url.clone()],
+        social: web.Social {
+            card: .LargeImage,
+            site_name: SITE_TITLE,
+            og_type: meta.og_type.clone(),
+            image: site.canonical(DEFAULT_OG_IMAGE),
+            image_width: 1200u32,
+            image_height: 630u32,
+        },
+        noindex: meta.noindex,
+        more: move more,
+    }
+    site.add_page(route, head, body)
+}
+
+// ── Shared icons (inline SVG in layout shell, outside .prose) ────────────────
+
+priv fn draw_search_svg(cls: str, mut v: web.View<()>) {
+    v.el("svg", class: cls, decorative: true) { v =>
+        v.attr("viewBox", "0 0 24 24")
+        v.attr("fill", "none")
+        v.attr("stroke", "currentColor")
+        v.attr("stroke-width", "2")
+        v.attr("stroke-linecap", "round")
+        v.attr("stroke-linejoin", "round")
+        v.el("circle") { v => v.attr("cx", "11"); v.attr("cy", "11"); v.attr("r", "8") }
+        v.el("path") { v => v.attr("d", "m21 21-4.3-4.3") }
+    }
+}
+
+priv fn draw_moon_svg(mut v: web.View<()>) {
+    v.el("svg", class: "theme-toggle__moon", decorative: true) { v =>
+        v.attr("viewBox", "0 0 24 24")
+        v.attr("fill", "none")
+        v.attr("stroke", "currentColor")
+        v.attr("stroke-width", "2")
+        v.attr("stroke-linecap", "round")
+        v.attr("stroke-linejoin", "round")
+        v.el("path") { v => v.attr("d", "M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z") }
+    }
+}
+
+priv fn draw_sun_svg(mut v: web.View<()>) {
+    v.el("svg", class: "theme-toggle__sun", decorative: true) { v =>
+        v.attr("viewBox", "0 0 24 24")
+        v.attr("fill", "none")
+        v.attr("stroke", "currentColor")
+        v.attr("stroke-width", "2")
+        v.attr("stroke-linecap", "round")
+        v.attr("stroke-linejoin", "round")
+        v.el("circle") { v => v.attr("cx", "12"); v.attr("cy", "12"); v.attr("r", "4") }
+        v.el("path") { v => v.attr("d", "M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4") }
+    }
+}
+
+// ── Header, Footer, Modals ───────────────────────────────────────────────────
+
+priv fn draw_nav_dropdown(
+    label: str,
+    all_href: str,
+    topics: [TaxonomyGroup],
+    prefix: str,
+    current_path: str,
+    mut v: web.View<()>,
+) {
+    let trigger_cls = if is_nav_current(current_path, all_href) {
+        "nav-dropdown__trigger is-current"
+    } else {
+        "nav-dropdown__trigger"
+    }
+    v.li(class: "nav-item") { v =>
+        v.el("details", class: "nav-dropdown") { v =>
+            v.el("summary", class: trigger_cls) { v =>
+                v.text(label)
+                v.span(class: "nav-dropdown__caret", decorative: true) { v => v.text("▾") }
+            }
+            v.ul(class: "nav-dropdown__menu") { v =>
+                v.li { v =>
+                    v.link(all_href) { v =>
+                        if current_path == all_href { v.attr("aria-current", "page") }
+                        v.text("All ${label}")
+                    }
+                }
+                for i in 0..topics.len() {
+                    let t = topics[i]
+                    let href = "${prefix}${t.slug}/"
+                    v.li { v =>
+                        v.link(href) { v =>
+                            if is_nav_current(current_path, href) { v.attr("aria-current", "page") }
+                            v.span { v => v.text(t.name) }
+                            v.span(class: "nav-dropdown__count") { v => v.text("${t.post_indices.len()}") }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn draw_header(data: SiteData, current_path: str, mut v: web.View<()>) {
+    v.header(class: "site-header") { v =>
+        v.div(class: "wrap site-header__inner") { v =>
+            v.div(class: "site-header__utils") { v =>
+                v.link("/search/", class: "header-action header-action--search", label: "Search site", title: "Search (⌘K or /)") { v =>
+                    v.attr("data-search-open", "")
+                    draw_search_svg("", mut v)
+                    v.span(class: "header-action__label") { v => v.text("Search") }
+                    v.el("kbd", class: "header-action__kbd", decorative: true) { v => v.text("/") }
+                }
+                v.el("button", class: "header-action theme-toggle", label: "Toggle dark theme", title: "Toggle dark theme", hidden: true) { v =>
+                    v.attr("type", "button")
+                    draw_moon_svg(mut v)
+                    draw_sun_svg(mut v)
+                }
+                v.el("button", class: "header-action nav-toggle", label: "Toggle navigation menu") { v =>
+                    v.attr("type", "button")
+                    v.attr("aria-expanded", "false")
+                    v.attr("aria-controls", "primary-nav")
+                    v.el("svg", class: "nav-toggle__open", decorative: true) { v =>
+                        v.attr("viewBox", "0 0 24 24")
+                        v.attr("fill", "none")
+                        v.attr("stroke", "currentColor")
+                        v.attr("stroke-width", "2")
+                        v.attr("stroke-linecap", "round")
+                        v.el("path") { v => v.attr("d", "M4 7h16M4 12h16M4 17h16") }
+                    }
+                    v.el("svg", class: "nav-toggle__close", decorative: true) { v =>
+                        v.attr("viewBox", "0 0 24 24")
+                        v.attr("fill", "none")
+                        v.attr("stroke", "currentColor")
+                        v.attr("stroke-width", "2")
+                        v.attr("stroke-linecap", "round")
+                        v.el("path") { v => v.attr("d", "M6 6l12 12M18 6l-12 12") }
+                    }
+                    v.span(class: "nav-toggle__text") { v => v.text("Menu") }
+                }
+            }
+
+            v.link("/", class: "wordmark", label: "Huy Le, home") { v =>
+                v.el("img", class: "wordmark__logo") { v =>
+                    v.attr("src", "/img/favicon.png")
+                    v.attr("alt", "")
+                    v.attr("width", "100")
+                    v.attr("height", "100")
+                }
+                v.span(class: "wordmark__name") { v => v.text(SITE_TITLE) }
+            }
+
+            v.nav(id: "primary-nav", class: "site-nav", label: "Primary") { v =>
+                v.ul(class: "nav") { v =>
+                    draw_nav_dropdown("Adventures", "/adventures/", data.adventure_topics, "/adventures/", current_path, mut v)
+                    draw_nav_dropdown("Projects", "/projects/", data.project_topics, "/projects/", current_path, mut v)
+                    draw_nav_dropdown("Workshop", "/workshop/", data.workshop_topics, "/workshop/", current_path, mut v)
+                    let nav_items: [(str, str); 6] = [
+                        ("/wiki/", "Wiki"),
+                        ("/archive/", "Archive"),
+                        ("/posts/", "Posts"),
+                        ("/now/", "Now"),
+                        ("/log/", "Log"),
+                        ("/about/", "About"),
+                    ]
+                    for i in 0..nav_items.len() {
+                        let (href, label) = nav_items[i]
+                        v.li(class: "nav-item") { v =>
+                            v.link(href) { v =>
+                                if is_nav_current(current_path, href) { v.attr("aria-current", "page") }
+                                v.text(label)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn draw_footer(mut v: web.View<()>) {
+    v.footer(class: "site-footer") { v =>
+        v.div(class: "wrap site-footer__inner") { v =>
+            v.div(class: "site-footer__copyright") { v =>
+                v.text("Copyright © ${COPYRIGHT_YEAR} ${SITE_TITLE}")
+            }
+            v.div(class: "site-footer__icons") { v =>
+                v.el("button", class: "theme-toggle", label: "Toggle dark theme", title: "Toggle dark theme", hidden: true) { v =>
+                    v.attr("type", "button")
+                    draw_moon_svg(mut v)
+                    draw_sun_svg(mut v)
+                }
+                v.link(GITHUB_URL, label: "GitHub") { v =>
+                    v.attr("rel", "me")
+                    v.el("img", class: "icon") { v =>
+                        v.attr("src", "/img/github.svg")
+                        v.attr("alt", "github")
+                        v.attr("width", "16")
+                        v.attr("height", "16")
+                    }
+                }
+                v.link("/rss.xml", label: "RSS feed") { v =>
+                    v.el("img", class: "icon") { v =>
+                        v.attr("src", "/img/rss.svg")
+                        v.attr("alt", "rss")
+                        v.attr("width", "16")
+                        v.attr("height", "16")
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn draw_search_modal(mut v: web.View<()>) {
+    v.el("dialog", id: "search-modal", class: "search-modal", label: "Search site") { v =>
+        v.div(class: "search-modal__box") { v =>
+            v.div(class: "search-modal__head") { v =>
+                draw_search_svg("search-modal__icon", mut v)
+                v.el("input", id: "search-modal-input", class: "search-modal__input", label: "Search site") { v =>
+                    v.attr("type", "search")
+                    v.attr("placeholder", "Search posts, wiki, projects, tags…")
+                    v.attr("autocomplete", "off")
+                }
+                v.el("button", class: "search-modal__close", label: "Close search") { v =>
+                    v.attr("type", "button")
+                    v.attr("data-search-close", "")
+                    v.text("Esc")
+                }
+            }
+            v.div(id: "search-modal-status", class: "search-modal__status") { v =>
+                v.attr("aria-live", "polite")
+            }
+            v.ul(id: "search-modal-results", class: "search-modal__results", role: "listbox") { _ => () }
+            v.div(class: "search-modal__foot") { v =>
+                v.span { v =>
+                    v.el("kbd") { v => v.text("↑") }
+                    v.text(" ")
+                    v.el("kbd") { v => v.text("↓") }
+                    v.text(" navigate · ")
+                    v.el("kbd") { v => v.text("↵") }
+                    v.text(" open · ")
+                    v.el("kbd") { v => v.text("Esc") }
+                    v.text(" close")
+                }
+                v.link("/search/") { v => v.text("Full search page →") }
+            }
+        }
+    }
+}
+
+priv fn draw_lightbox(mut v: web.View<()>) {
+    v.el("dialog", id: "lightbox", class: "lightbox", label: "Image viewer") { v =>
+        v.div(class: "lightbox__stage") { v =>
+            v.el("button", class: "lightbox__close", label: "Close image") { v =>
+                v.attr("type", "button")
+                v.attr("data-lightbox-close", "")
+                v.text("×")
+            }
+            v.el("button", class: "lightbox__nav lightbox__nav--prev", label: "Previous image") { v =>
+                v.attr("type", "button")
+                v.attr("data-lightbox-prev", "")
+                v.text("‹")
+            }
+            v.el("figure", class: "lightbox__figure") { v =>
+                v.el("img", id: "lightbox-img", class: "lightbox__img") { v =>
+                    v.attr("src", "")
+                    v.attr("alt", "")
+                }
+                v.el("figcaption", id: "lightbox-caption", class: "lightbox__caption") { _ => () }
+            }
+            v.el("button", class: "lightbox__nav lightbox__nav--next", label: "Next image") { v =>
+                v.attr("type", "button")
+                v.attr("data-lightbox-next", "")
+                v.text("›")
+            }
+        }
+    }
+}
+
+pub fn render_shell(
+    data: SiteData,
+    current_path: str,
+    mut v: web.View<()>,
+    main_body: (mut web.View<()>) -> (),
+) {
+    v.link("#main", class: "skip-link") { v => v.text("Skip to content") }
+    draw_header(data, current_path, mut v)
+    v.main(id: "main", tab: .Skip) { v =>
+        main_body(mut v)
+    }
+    draw_footer(mut v)
+    draw_search_modal(mut v)
+    draw_lightbox(mut v)
+}
+
+// ── Shared Components ────────────────────────────────────────────────────────
+
+pub fn draw_formatted_date(d: Date, mut v: web.View<()>) {
+    v.el("time") { v =>
+        v.attr("datetime", d.iso())
+        v.text(d.display())
+    }
+}
+
+pub fn draw_status(status: ProjectStatus, mut v: web.View<()>) {
+    let s = status.as_str()
+    let cls = "status status--${s}"
+    v.span(class: cls) { v =>
+        v.span(class: "status__dot", decorative: true) { _ => () }
+        v.text(s)
+    }
+}
+
+priv fn is_two_digit_ordinal(n: str) -> bool {
+    n.len() == 2u64 && std.text.is_ascii_digit(n.byte(0u64)) && std.text.is_ascii_digit(n.byte(1u64))
+}
+
+pub struct SectionLabel {
+    pub n: str
+    pub label: str
+    pub id: str
+    pub href: str = ""
+    pub link_label: str = ""
+}
+
+pub fn draw_section_label(cfg: SectionLabel, mut v: web.View<()>) {
+    let is_ord = is_two_digit_ordinal(cfg.n)
+    v.div(class: "section-label") { v =>
+        v.h2(id: cfg.id, class: "section-label__title") { v =>
+            if !is_ord {
+                v.span(class: "section-label__n") { v => v.text(cfg.n) }
+                v.text(" — ")
+            }
+            v.text(cfg.label)
+        }
+        if !cfg.href.is_empty() {
+            let lbl = if cfg.link_label.is_empty() { "All" } else { cfg.link_label.clone() }
+            v.link(cfg.href, class: "section-label__more") { v => v.text("${lbl} …") }
+        }
+    }
+}
+
+@derive(Copy)
+pub struct PostListOptions {
+    pub show_summary: bool = false
+    pub show_tags: bool = false
+    pub show_read_more: bool = false
+    pub use_lastmod: bool = false
+}
+
+pub fn draw_post_list(
+    posts: [Post],
+    indices: [u64],
+    opts: PostListOptions,
+    mut v: web.View<()>,
+) {
+    v.el("ol", class: "index-list post-list") { v =>
+        for i in 0..indices.len() {
+            let post = posts[indices[i]]
+            let display_date = if opts.use_lastmod { post.effective_date() } else { post.date }
+            let post_href = "/posts/${post.id}/"
+            v.li(class: "post-row") { v =>
+                v.span(class: "post-row__date mono muted") { v =>
+                    draw_formatted_date(display_date, mut v)
+                }
+                v.div { v =>
+                    v.h3(class: "post-row__title") { v =>
+                        v.link(post_href) { v => v.text(post.title) }
+                        if post.draft {
+                            v.span(class: "tag tag--draft") { v => v.text("draft") }
+                        }
+                        if post.archived {
+                            v.span(class: "tag tag--archived") { v => v.text("archived") }
+                        }
+                    }
+                    if opts.show_summary {
+                        v.p(class: "post-row__summary") { v => v.text(post.summary) }
+                    }
+                    if opts.show_tags && !post.tags.is_empty() {
+                        v.ul(class: "post-row__tags", label: "Tags") { v =>
+                            let lim = if post.tags.len() < 5u64 { post.tags.len() } else { 5u64 }
+                            for ti in 0..lim {
+                                let t = post.tags[ti]
+                                v.li { v =>
+                                    v.link("/tags/${slugify_topic(t)}/", class: "tag tag--link") { v =>
+                                        v.text("#${t}")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if opts.show_read_more {
+                        v.p(class: "post-row__more mono") { v =>
+                            v.link(post_href) { v =>
+                                v.text("Read more ")
+                                v.span(decorative: true) { v => v.text("→") }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn draw_project_list(projects: [Project], indices: [u64], mut v: web.View<()>) {
+    v.el("ol", class: "index-list project-list") { v =>
+        for i in 0..indices.len() {
+            let p = projects[indices[i]]
+            v.li(class: "project") { v =>
+                v.span(class: "project__n mono", decorative: true) { v =>
+                    v.text("P${pad2(i + 1u64)}")
+                }
+                v.div(class: "project__body") { v =>
+                    v.h3(class: "project__title") { v =>
+                        v.link("/projects/${p.id}/") { v => v.text(p.title) }
+                    }
+                    v.p(class: "project__summary") { v => v.text(p.summary) }
+                }
+                v.div(class: "project__meta mono") { v =>
+                    draw_status(p.status, mut v)
+                    v.span(class: "muted") { v => draw_formatted_date(p.updated, mut v) }
+                }
+            }
+        }
+    }
+}
+
+pub fn draw_log_list(logs: [LogEntry], indices: [u64], project_titles: Map<str, str>, mut v: web.View<()>) {
+    v.el("ol", class: "index-list post-list") { v =>
+        for i in 0..indices.len() {
+            let log = logs[indices[i]]
+            let ptitle = project_titles.lookup(log.project) ?? log.project.clone()
+            v.li(class: "post-row") { v =>
+                v.span(class: "post-row__date mono muted") { v =>
+                    draw_formatted_date(log.date, mut v)
+                }
+                v.div { v =>
+                    v.h3(class: "post-row__title") { v =>
+                        v.link("/log/${log.id}/") { v => v.text(log.title) }
+                    }
+                    v.p(class: "post-row__project mono") { v =>
+                        v.link("/projects/${log.project}/") { v => v.text(ptitle) }
+                    }
+                    if !log.summary.is_empty() {
+                        v.p(class: "post-row__summary") { v => v.text(log.summary) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn draw_log_timeline(
+    logs: [LogEntry],
+    indices: [u64],
+    project_titles: Map<str, str>,
+    show_project: bool,
+    heading_level: u8,
+    mut v: web.View<()>,
+) {
+    let htag = if heading_level == 2u8 { "h2" } else { "h3" }
+    v.el("ol", class: "log-timeline") { v =>
+        for i in 0..indices.len() {
+            let log = logs[indices[i]]
+            v.li(id: log.id, class: "log-item") { v =>
+                v.p(class: "log-item__meta mono") { v =>
+                    v.link("/log/${log.id}/", class: "log-item__date") { v =>
+                        draw_formatted_date(log.date, mut v)
+                    }
+                    if show_project {
+                        let ptitle = project_titles.lookup(log.project) ?? log.project.clone()
+                        v.text(" ")
+                        v.span(class: "sep", decorative: true) { v => v.text("·") }
+                        v.text(" ")
+                        v.link("/projects/${log.project}/") { v => v.text(ptitle) }
+                    }
+                }
+                v.el(htag, class: "log-item__title") { v =>
+                    v.link("/log/${log.id}/") { v => v.text(log.title) }
+                }
+                v.div(class: "prose log-item__body") { v =>
+                    v.html(web.Html.trusted(log.html))
+                }
+            }
+        }
+    }
+}
+
+pub fn draw_toc(headings: [TocHeading], inline_variant: bool, mut v: web.View<()>) {
+    if headings.len() < 3u64 { return }
+    if inline_variant {
+        v.el("details", class: "toc toc--inline") { v =>
+            v.el("summary", class: "toc__summary") { v =>
+                v.text("On this page (${headings.len()})")
+            }
+            v.nav(label: "Table of contents") { v =>
+                v.el("ol", class: "toc__list") { v =>
+                    for i in 0..headings.len() {
+                        let h = headings[i]
+                        let cls = if h.depth >= 3u8 { "toc__item toc__item--sub" } else { "toc__item" }
+                        v.li(class: cls) { v =>
+                            v.link("#${h.slug}", class: "toc__link") { v => v.text(h.text) }
+                        }
+                    }
+                }
+            }
+        }
+    } else {
+        v.aside(class: "toc toc--rail", label: "Table of contents") { v =>
+            v.p(class: "toc__title") { v => v.text("On this page") }
+            v.nav { v =>
+                v.el("ol", class: "toc__list") { v =>
+                    for i in 0..headings.len() {
+                        let h = headings[i]
+                        let cls = if h.depth >= 3u8 { "toc__item toc__item--sub" } else { "toc__item" }
+                        v.li(class: cls) { v =>
+                            v.link("#${h.slug}", class: "toc__link") { v =>
+                                v.attr("data-toc-link", h.slug)
+                                v.text(h.text)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn draw_tag_cloud(tags: [TagCloudItem], mut v: web.View<()>) {
+    if tags.is_empty() { return }
+    v.div(class: "tagcloud", role: "list", label: "Tag cloud") { v =>
+        for i in 0..tags.len() {
+            let t = tags[i]
+            let cls = "tagcloud__item tagcloud__item--${t.tier}"
+            v.link("/tags/${t.slug}/", class: cls, role: "listitem") { v =>
+                v.text(t.name)
+                v.el("sup", class: "tagcloud__count") { v => v.text("${t.count}") }
+            }
+        }
+    }
+}
