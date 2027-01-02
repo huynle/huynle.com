@@ -5,7 +5,6 @@ pub const SITE_DESCRIPTION: str = "A blog on hardware and software development â
 pub const SITE_ORIGIN: str = "https://huynle.com"
 pub const GITHUB_URL: str = "https://github.com/huynle"
 pub const DEFAULT_OG_IMAGE: str = "/og/default.png"
-pub const COPYRIGHT_YEAR: str = "2026"
 
 @derive(Copy, Eq, Show)
 pub struct Date {
@@ -714,4 +713,5 @@ pub struct SiteData {
     pub tags: Vec<TaxonomyGroup>
     pub tag_cloud: Vec<TagCloudItem>
     pub project_titles: Map<str, str>
+    pub build_year: i32 // footer copyright
 }
