@@ -56,6 +56,7 @@
   --selection: rgb(42 100 150 / 0.2);
   --logo-filter: none;
   --img-filter: none;
+  --glow: rgb(42 100 150 / 0.07);
   --plane: #e3e9f1;
   --plane-line: #b9c6d6;
 
@@ -109,6 +110,7 @@
   --selection: rgb(127 179 230 / 0.28);
   --logo-filter: invert(0.88);
   --img-filter: brightness(0.92) contrast(1.04);
+  --glow: rgb(130 170 220 / 0.08);
   --plane: #2a3242;
   --plane-line: #465269;
 }
@@ -1099,6 +1101,176 @@ a:hover {
 
 .page-head--404 {
   min-height: 50vh;
+}
+
+/* ---------- Quiet details (see js/site.js) ---------- */
+.theme-wipe::view-transition-old(root),
+.theme-wipe::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+::view-transition-group(page-title) {
+  animation-duration: 0.38s;
+  animation-timing-function: cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+::view-transition-old(page-title),
+::view-transition-new(page-title) {
+  width: auto;
+  height: 100%;
+}
+
+.article h1 {
+  width: fit-content;
+}
+
+/* Reading progress */
+.flight {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 40;
+  height: 14px;
+  overflow: hidden;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.3s ease;
+}
+
+.flight.is-flying {
+  opacity: 1;
+}
+
+.flight i {
+  position: absolute;
+  inset: 6px 0 auto;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--link));
+  opacity: 0.55;
+  transform: scaleX(var(--done, 0));
+  transform-origin: left;
+}
+
+.flight b {
+  position: absolute;
+  top: 1px;
+  left: -13px;
+  width: 100%;
+  height: 11px;
+  transform: translateX(calc(var(--done, 0) * 100%));
+}
+
+.flight b::before {
+  content: '';
+  display: block;
+  width: 15px;
+  height: 11px;
+  background: var(--link);
+  clip-path: polygon(0 0, 100% 50%, 0 100%, 24% 50%);
+}
+
+/* Nav: a thin line draws in under the item */
+.nav > .nav-item > a,
+.nav-dropdown__trigger {
+  background: linear-gradient(currentColor, currentColor) 0 calc(100% - 5px) / 0 1px no-repeat;
+  transition: color 0.1s var(--ease), background-size 0.28s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+.nav > .nav-item > a:hover,
+.nav > .nav-item > a[aria-current='page'],
+.nav-dropdown__trigger:hover,
+.nav-dropdown__trigger.is-current {
+  background-size: 100% 1px;
+}
+
+/* List rows: light under the mouse */
+.project,
+.post-row {
+  position: relative;
+  isolation: isolate;
+}
+
+@media (hover: hover) {
+  .project::after,
+  .post-row::after {
+    content: '';
+    position: absolute;
+    inset: 0 -16px;
+    z-index: -1;
+    border-radius: 8px;
+    background: radial-gradient(22rem circle at calc(var(--x, 50%) + 16px) var(--y, 50%), var(--glow), transparent 75%);
+    opacity: 0;
+    transition: opacity 0.35s ease;
+    pointer-events: none;
+  }
+
+  .project:hover::after,
+  .post-row:hover::after {
+    opacity: 1;
+  }
+}
+
+/* 404: a paper plane that went off course */
+.lost-flight {
+  position: relative;
+  width: 320px;
+  max-width: 100%;
+  height: 130px;
+  margin-top: 2rem;
+}
+
+.lost-flight svg {
+  display: block;
+  width: 320px;
+  height: 130px;
+  overflow: visible;
+  color: var(--rule-strong);
+}
+
+.lost-flight__plane {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 26px;
+  height: 18px;
+  background: var(--link);
+  clip-path: polygon(0 0, 100% 50%, 0 100%, 24% 50%);
+  offset-path: path('M4 70 C60 20 120 20 160 60 C195 96 150 125 135 90 C120 50 200 10 250 50 C275 70 285 95 290 118');
+  offset-distance: 100%;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .wordmark__logo {
+    transition: transform 0.45s cubic-bezier(0.2, 0.7, 0.2, 1);
+  }
+
+  .wordmark:hover .wordmark__logo {
+    transform: translate(5px, -5px) rotate(5deg);
+  }
+
+  .lost-flight__plane {
+    animation: lost-plane 3.2s 0.4s cubic-bezier(0.45, 0.1, 0.6, 1) both;
+  }
+
+  .lost-flight__reveal {
+    stroke-dasharray: 1;
+    animation: lost-trail 3.2s 0.4s cubic-bezier(0.45, 0.1, 0.6, 1) both;
+  }
+}
+
+@keyframes lost-plane {
+  from { offset-distance: 0%; }
+}
+
+@keyframes lost-trail {
+  from { stroke-dashoffset: 1; }
+  to { stroke-dashoffset: 0; }
+}
+
+@media print {
+  .flight {
+    display: none;
+  }
 }
 
 /* ---------- Article layout (70ch measure + optional sticky right-rail ToC) ---------- */
