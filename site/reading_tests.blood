@@ -126,3 +126,8 @@ test "a screenshot is used in lists but never as a cover" {
     let none = choose_post_image("<p>No pictures</p>", photos())
     assert none.image is .None
 }
+
+test "the empty line that opens an older post is dropped" {
+    assert trim_lead("<br>\n<p>One</p>") == "<p>One</p>"
+    assert trim_lead("\n<p><br>One<br>two</p>") == "<p>One<br>two</p>"
+}

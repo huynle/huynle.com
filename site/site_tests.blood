@@ -123,6 +123,8 @@ test "parse_post_file and parse_project_file parse yaml frontmatter" {
 
 test "render_rss_xml and render_search_index_json include posts and logs" {
     let d = Date { year: 2026u32, month: 10u8, day: 20u8 }
+    let long = ""
+    while long.len() < 5000u64 { long.push("word ") }
     let post = Post {
         id: "hello",
         title: "Hello & World",
@@ -137,7 +139,7 @@ test "render_rss_xml and render_search_index_json include posts and logs" {
         adventure_topics: [],
         archived: false,
         body: "Body words here.",
-        html: "<p>Body words here.</p>",
+        html: "<p>Body words here.</p>\n<p>${long}</p>\n<p>The very last sentence.</p>",
         headings: [],
     }
     let proj = Project {
@@ -185,6 +187,9 @@ test "render_rss_xml and render_search_index_json include posts and logs" {
 
     let idx = render_search_index_json(data)
     assert idx.contains("\"/posts/hello/\"")
+    assert idx.contains("The very last sentence.")
+    assert idx.contains("\"group\":\"Writing\"")
+    assert idx.contains("\"group\":\"Log\"")
     assert idx.contains("\"/projects/brain/\"")
     assert idx.contains("\"/log/2026-12-10-shipped/\"")
     assert idx.contains("\"/now/\"")

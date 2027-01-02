@@ -1108,8 +1108,8 @@ a:hover {
 /* ---------- Tags A-Z ---------- */
 .tag-index {
   margin: 0;
-  columns: 3 200px;
-  column-gap: 48px;
+  columns: 3 140px;
+  column-gap: clamp(16px, 4vw, 48px);
 }
 
 .tag-index__group {
@@ -1157,6 +1157,13 @@ a:hover {
 .photo-grid {
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
   gap: 32px 24px;
+}
+
+@media (max-width: 559px) {
+  .photo-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 24px 14px;
+  }
 }
 
 .photo-card > a {
@@ -1216,8 +1223,17 @@ a:hover {
 }
 
 .link-cards {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
   gap: 12px;
+}
+
+@media (min-width: 640px) {
+  .link-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .related .link-cards {
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  }
 }
 
 .link-card {
@@ -2607,6 +2623,10 @@ a:hover {
 }
 
 @media (max-width: 720px) {
+  .search-modal__foot > span {
+    display: none; /* keyboard hints */
+  }
+
   .search-filter__item {
     min-height: 44px;
     padding-inline: 1rem;

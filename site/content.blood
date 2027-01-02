@@ -121,7 +121,7 @@ pub fn parse_post_file(id: str, raw: str, images: ImageSet) -> Post fails { Cont
         adventure_topics,
         archived,
         body,
-        html: photos.html,
+        html: if photos.cover { trim_lead(photos.html) } else { photos.html },
         headings: rendered.headings,
         image: photos.image,
         cover: photos.cover,

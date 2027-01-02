@@ -77,6 +77,16 @@ priv fn trim_tail(mut out: str) {
     }
 }
 
+/// Older posts open with an empty line; drop it so the text starts right under the cover.
+pub fn trim_lead(markup: str) -> str {
+    let start = skip_space(markup, 0u64)
+    let rest = markup[start..markup.len()].clone()
+    if !rest.starts_with("<p>") { return rest }
+    let out = "<p>"
+    out.push(rest[skip_space(rest, 3u64)..rest.len()])
+    out
+}
+
 priv fn rfind_or(s: str, needle: str, fallback: i64) -> i64 {
     let hit = std.text.rfind(s, needle) catch { NotFound => return fallback }
     hit.to_i64()
