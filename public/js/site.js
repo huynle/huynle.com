@@ -33,6 +33,54 @@
     if (!stored()) applyTheme(e.matches ? 'dark' : 'light');
   });
 
+  const calm = window.matchMedia('(prefers-reduced-motion: reduce)');
+
+  // Theme switch: the new theme opens as a circle from the button that was pressed.
+  const wipeTheme = (btn, theme) => {
+    if (!document.startViewTransition || calm.matches) {
+      applyTheme(theme);
+      return;
+    }
+    const box = btn.getBoundingClientRect();
+    const x = box.left + box.width / 2;
+    const y = box.top + box.height / 2;
+    const radius = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+    root.classList.add('theme-wipe');
+    const transition = document.startViewTransition(() => applyTheme(theme));
+    transition.ready
+      .then(() =>
+        root.animate(
+          { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${radius}px at ${x}px ${y}px)`] },
+          { duration: 520, easing: 'cubic-bezier(0.4, 0, 0.2, 1)', pseudoElement: '::view-transition-new(root)' },
+        ),
+      )
+      .catch(() => {});
+    transition.finished.finally(() => root.classList.remove('theme-wipe'));
+  };
+
+  // Page changes: a title clicked in a list glides into the heading of the page it opens, and back.
+  const LIST_TITLES = '.post-row__title a, .project__title a, .log-item__title a';
+  const pathOf = (url) => (url ? new URL(url, location.href).pathname : '');
+  const nameTitle = (otherUrl, transition) => {
+    const other = pathOf(otherUrl);
+    if (!other || other === location.pathname) return;
+    const link = Array.from(document.querySelectorAll(LIST_TITLES)).find((a) => {
+      const box = a.getBoundingClientRect();
+      return a.pathname === other && box.bottom > 0 && box.top < innerHeight;
+    });
+    const el = link || document.querySelector('.article h1');
+    if (!el) return;
+    el.style.viewTransitionName = 'page-title';
+    transition.finished.finally(() => (el.style.viewTransitionName = ''));
+  };
+  window.addEventListener('pageswap', (e) => {
+    if (e.viewTransition && e.activation) nameTitle(e.activation.entry.url, e.viewTransition);
+  });
+  window.addEventListener('pagereveal', (e) => {
+    const from = window.navigation && navigation.activation && navigation.activation.from;
+    if (e.viewTransition && from) nameTitle(from.url, e.viewTransition);
+  });
+
   // Safe DOM highlighter for search snippets (zero innerHTML)
   const appendHighlighted = (parent, text, tokens) => {
     if (!text) return;
@@ -161,7 +209,7 @@
         } catch {
           /* private mode */
         }
-        applyTheme(next);
+        wipeTheme(btn, next);
       });
     });
 
@@ -263,6 +311,44 @@
       );
       headings.forEach((h) => obs.observe(h));
     }
+
+    // Reading progress: a small paper plane flies along the top edge of long articles
+    const article = document.querySelector('.article');
+    if (article) {
+      const flight = document.createElement('div');
+      flight.className = 'flight';
+      flight.setAttribute('aria-hidden', 'true');
+      flight.append(document.createElement('i'), document.createElement('b'));
+      document.body.append(flight);
+      let queued = false;
+      const fly = () => {
+        queued = false;
+        const length = article.offsetTop + article.offsetHeight - innerHeight;
+        const done = Math.min(Math.max(scrollY / Math.max(length, 1), 0), 1);
+        flight.style.setProperty('--done', done.toFixed(4));
+        flight.classList.toggle('is-flying', length > innerHeight * 0.6 && scrollY > 40);
+      };
+      const queue = () => {
+        if (!queued) requestAnimationFrame(fly);
+        queued = true;
+      };
+      window.addEventListener('scroll', queue, { passive: true });
+      window.addEventListener('resize', queue);
+      fly();
+    }
+
+    // List rows: a faint light follows the mouse
+    document.addEventListener(
+      'pointermove',
+      (e) => {
+        const row = e.pointerType === 'mouse' && e.target.closest('.project, .post-row');
+        if (!row) return;
+        const box = row.getBoundingClientRect();
+        row.style.setProperty('--x', `${e.clientX - box.left}px`);
+        row.style.setProperty('--y', `${e.clientY - box.top}px`);
+      },
+      { passive: true },
+    );
 
     // 7. Image lightbox for article photography & diagrams
     const lightbox = document.getElementById('lightbox');

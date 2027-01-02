@@ -5,6 +5,7 @@ pub struct PageMeta {
     pub description: str = ""
     pub og_type: str = "website"
     pub noindex: bool = false
+    pub script: str = "" // extra deferred script for this page only
 }
 
 pub fn add_site_page(
@@ -24,6 +25,7 @@ pub fn add_site_page(
 
     let more: Vec<web.Head.Tag> = []
     more.push(web.Head.Tag.script("/js/site.js", false))
+    if !meta.script.is_empty() { more.push(web.Head.Tag.script(meta.script, true)) }
     let icon_tag = web.Head.Tag.link("icon", "/img/favicon.png")
     more.push(web.Head.Tag.attr(move icon_tag, "type", "image/png"))
     more.push(web.Head.Tag.link("sitemap", "/sitemap.xml"))
@@ -214,11 +216,11 @@ priv fn draw_header(data: SiteData, current_path: str, mut v: web.View<()>) {
     }
 }
 
-priv fn draw_footer(mut v: web.View<()>) {
+priv fn draw_footer(build_year: i32, mut v: web.View<()>) {
     v.footer(class: "site-footer") { v =>
         v.div(class: "wrap site-footer__inner") { v =>
             v.div(class: "site-footer__copyright") { v =>
-                v.text("Copyright © ${COPYRIGHT_YEAR} ${SITE_TITLE}")
+                v.text("Copyright © ${build_year} ${SITE_TITLE}")
             }
             v.div(class: "site-footer__icons") { v =>
                 v.el("button", class: "theme-toggle", label: "Toggle dark theme", title: "Toggle dark theme", hidden: true) { v =>
@@ -325,7 +327,7 @@ pub fn render_shell(
     v.main(id: "main", tab: .Skip) { v =>
         main_body(mut v)
     }
-    draw_footer(mut v)
+    draw_footer(data.build_year, mut v)
     draw_search_modal(mut v)
     draw_lightbox(mut v)
 }

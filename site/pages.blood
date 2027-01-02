@@ -24,7 +24,7 @@ priv fn add_home_page(mut site: web.build.Site, data: SiteData, css_url: str) {
     let log_lim = if data.logs.len() < 5u64 { data.logs.len() } else { 5u64 }
     for i in 0..log_lim { latest_updates.push(i) }
 
-    add_site_page(mut site, "/", css_url, PageMeta {}) { v =>
+    add_site_page(mut site, "/", css_url, PageMeta { script: "/js/planes.js" }) { v =>
         render_shell(data, "/", mut v) { v =>
             v.section(class: "hero") { v =>
                 v.attr("aria-labelledby", "intro")
@@ -335,8 +335,37 @@ priv fn add_not_found_page(mut site: web.build.Site, data: SiteData, css_url: st
                     v.link("/projects/") { v => v.text("project index") }
                     v.text(".")
                 }
+                draw_lost_flight(mut v)
             }
         }
+    }
+}
+
+// Decorative: a plane loops off course; the same path drives `.lost-flight__plane` in global.css.
+priv fn draw_lost_flight(mut v: web.View<()>) {
+    let path = "M4 70 C60 20 120 20 160 60 C195 96 150 125 135 90 C120 50 200 10 250 50 C275 70 285 95 290 118"
+    v.div(class: "lost-flight", decorative: true) { v =>
+        v.el("svg") { v =>
+            v.attr("viewBox", "0 0 320 130")
+            v.attr("fill", "none")
+            v.el("mask", id: "lost-trail") { v =>
+                v.attr("maskUnits", "userSpaceOnUse")
+                v.el("path", class: "lost-flight__reveal") { v =>
+                    v.attr("d", path)
+                    v.attr("stroke", "#fff")
+                    v.attr("stroke-width", "6")
+                    v.attr("pathLength", "1")
+                }
+            }
+            v.el("path") { v =>
+                v.attr("d", path)
+                v.attr("stroke", "currentColor")
+                v.attr("stroke-width", "1.5")
+                v.attr("stroke-dasharray", "4 6")
+                v.attr("mask", "url(#lost-trail)")
+            }
+        }
+        v.span(class: "lost-flight__plane") { v => v.text("") }
     }
 }
 

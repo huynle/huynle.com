@@ -247,6 +247,7 @@ priv fn read_utf8_file(path: str) -> str needs { std.sys.Fs } fails { std.sys.Io
 pub fn load_site_data(
     root_dir: str,
     brain_assets: Map<str, str>,
+    build_year: i32,
 ) -> SiteData needs { std.sys.Fs } fails { std.sys.IoError, ContentError } {
     // 1. Posts (skip draft: true)
     let post_files: Vec<(str, str)> = []
@@ -318,5 +319,6 @@ pub fn load_site_data(
         tags,
         tag_cloud,
         project_titles,
+        build_year,
     }
 }

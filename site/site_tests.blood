@@ -158,6 +158,7 @@ test "render_rss_xml and render_search_index_json include posts and logs" {
         tags: [],
         tag_cloud: [],
         project_titles: titles,
+        build_year: 2027,
     }
     let rss = render_rss_xml(data)
     assert rss.contains("<rss version=\"2.0\"")
