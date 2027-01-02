@@ -65,12 +65,11 @@
   --font-body: 'Merriweather', Georgia, serif;
   --font-mono: 'Ubuntu Mono', Menlo, monospace;
 
-  --wrap: 1024px;
-  --measure: 70ch;
-  /* Reading column for page heads and sections: ~the 70ch Merriweather measure (737px), font-independent. */
-  --column: 46rem;
-  --gutter: 16px;
+  --wrap: 1200px;
+  --measure: 48rem; /* ~80 characters of 18px Merriweather */
+  --gutter: 20px;
   --ease: cubic-bezier(0.47, 0, 0.75, 0.72);
+  --text: 1.0625rem; /* reading text: 17px on phones, 18px from 721px */
 }
 
 /* Dark — "hizzle night": the logo's navy as the page, same accents lifted for contrast */
@@ -136,6 +135,7 @@ html {
 }
 
 body {
+  overflow-wrap: break-word;
   margin: 0;
   min-height: 100vh;
   display: flex;
@@ -225,20 +225,41 @@ h4 {
   }
 }
 
-/* Page content below the header is one centered reading column, so it lines up with the centered logo
-   and nav instead of hugging the left edge of the 1024px header width. Header, footer and articles
-   (with their ToC rail) keep the full --wrap. */
-.hero > .wrap,
-.page-head.wrap,
-.section.wrap {
-  max-width: calc(var(--column) + 2 * var(--gutter));
-}
-
+/* Desktop: page heads and sections put their label in a left rail and the content beside it. */
 @media (min-width: 1024px) {
   .hero > .wrap,
   .page-head.wrap,
   .section.wrap {
-    max-width: calc(var(--column) + 60px);
+    display: grid;
+    grid-template-columns: 180px minmax(0, 1fr);
+    column-gap: 48px;
+    align-items: start;
+  }
+
+  :is(.hero > .wrap, .page-head.wrap, .section.wrap) > * {
+    grid-column: 2;
+  }
+
+  :is(.hero > .wrap, .page-head.wrap) > .kicker,
+  .section.wrap > .section-label {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  :is(.hero > .wrap, .page-head.wrap) > .kicker {
+    padding-top: 0.6rem;
+  }
+
+  .section.wrap > .section-label {
+    flex-direction: column;
+    gap: 0.35rem;
+    position: sticky; /* stays in view beside long lists */
+    top: 2rem;
+  }
+
+  .section .project-list .project:nth-child(-n + 2),
+  .section .post-row:first-child {
+    padding-top: 0;
   }
 }
 
@@ -632,7 +653,8 @@ a:hover {
 }
 
 .hero__title {
-  font-size: 1.75rem;
+  font-size: clamp(1.9rem, 1.5rem + 1.8vw, 2.75rem);
+  line-height: 1.15;
   margin-bottom: 1rem;
 }
 
@@ -645,8 +667,8 @@ a:hover {
   max-width: var(--measure);
   font-family: var(--font-body);
   font-weight: 400;
-  font-size: 1.02rem;
-  line-height: 1.8;
+  font-size: var(--text);
+  line-height: 1.75;
   color: var(--ink-2);
 }
 
@@ -707,7 +729,7 @@ a:hover {
 
 .section__sub {
   margin: 0 0 14px;
-  font-size: 11px;
+  font-size: 12px;
   letter-spacing: 0.04em;
   text-transform: uppercase;
   color: var(--muted);
@@ -751,9 +773,10 @@ a:hover {
 
 .post-row {
   display: grid;
-  grid-template-columns: 1fr;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
   gap: 0.15rem 1.25rem;
-  padding-block: 12px;
+  padding-block: 18px;
   border-bottom: 1px solid var(--rule);
 }
 
@@ -782,7 +805,7 @@ a:hover {
 }
 
 .post-row__title {
-  font-size: 16px;
+  font-size: 1.125rem;
   font-weight: 700;
   line-height: 1.35;
 }
@@ -800,7 +823,7 @@ a:hover {
   margin: 0.35em 0 0;
   font-family: var(--font-body);
   font-weight: 400;
-  font-size: 14px;
+  font-size: 1rem;
   line-height: 1.7;
   color: var(--ink-2);
 }
@@ -873,7 +896,7 @@ a:hover {
 
 .log-item__title {
   margin: 0.25em 0 0.6em;
-  font-size: 17px;
+  font-size: 1.25rem;
   font-weight: 700;
   line-height: 1.35;
 }
@@ -911,7 +934,7 @@ a:hover {
 }
 
 .project__title {
-  font-size: 16px;
+  font-size: 1.125rem;
   font-weight: 700;
 }
 
@@ -920,7 +943,7 @@ a:hover {
   margin: 0.25em 0 0;
   font-family: var(--font-body);
   font-weight: 400;
-  font-size: 14px;
+  font-size: 1rem;
   line-height: 1.65;
   color: var(--ink-2);
 }
@@ -1084,7 +1107,8 @@ a:hover {
 }
 
 .page-head__title {
-  font-size: 1.75rem;
+  font-size: clamp(1.75rem, 1.4rem + 1.5vw, 2.4rem);
+  line-height: 1.15;
   text-transform: uppercase;
   letter-spacing: 0.02em;
 }
@@ -1094,13 +1118,151 @@ a:hover {
   margin: 0.6rem 0 0;
   font-family: var(--font-body);
   font-weight: 400;
-  font-size: 1rem;
-  line-height: 1.75;
+  font-size: var(--text);
+  line-height: 1.7;
   color: var(--ink-2);
 }
 
 .page-head--404 {
   min-height: 50vh;
+}
+
+@media (min-width: 721px) {
+  :root {
+    --text: 1.125rem;
+  }
+
+  .section {
+    padding-block: 40px 20px;
+  }
+
+  .hero {
+    padding-block: 56px 40px;
+  }
+
+  .nav {
+    font-size: 15px;
+  }
+}
+
+/* Two projects across when there is room */
+@media (min-width: 900px) {
+  .project-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 48px;
+  }
+
+  .project-list .project:nth-last-child(2):nth-child(odd) {
+    border-bottom: 0;
+  }
+}
+
+/* Phones: one-row header, full-width project text, room for a thumb */
+@media (max-width: 720px) {
+  .site-header {
+    padding-block: 12px;
+  }
+
+  .site-header__inner {
+    flex-flow: row-reverse wrap;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .site-header__utils {
+    width: auto;
+  }
+
+  .site-nav {
+    width: 100%;
+  }
+
+  .wordmark {
+    gap: 10px;
+  }
+
+  .wordmark__logo {
+    width: 40px;
+    height: 40px;
+  }
+
+  .wordmark__name {
+    font-size: 24px;
+  }
+
+  .js .nav-toggle__text {
+    display: none;
+  }
+
+  .hero,
+  .page-head,
+  .article {
+    padding-top: 24px;
+  }
+
+  .project {
+    grid-template-columns: minmax(0, 1fr);
+    padding-block: 18px;
+  }
+
+  .project__n {
+    display: none;
+  }
+
+  .project__meta {
+    grid-column: 1;
+  }
+
+  .header-action {
+    height: 44px;
+    min-width: 44px;
+    justify-content: center;
+  }
+
+  .header-action.nav-toggle:not([hidden]) {
+    padding: 0;
+  }
+
+  .header-action svg {
+    width: 18px;
+    height: 18px;
+  }
+
+  .nav a,
+  .nav-dropdown__trigger {
+    min-height: 44px;
+    font-size: 16px;
+  }
+
+  .topic-pill {
+    min-height: 40px;
+    padding-inline: 0.9rem;
+    font-size: 13px;
+  }
+
+  .tag--link,
+  .tag--topic {
+    padding: 0.35rem 0.75rem;
+    font-size: 13px;
+  }
+
+  .toc__link {
+    padding-block: 0.5rem;
+    font-size: 15px;
+  }
+
+  .section-label__more {
+    padding-block: 0.6rem;
+  }
+
+  .site-footer__icons > * {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
+  }
 }
 
 /* ---------- Quiet details (see js/site.js) ---------- */
@@ -1273,24 +1435,27 @@ a:hover {
   }
 }
 
-/* ---------- Article layout (70ch measure + optional sticky right-rail ToC) ---------- */
+/* ---------- Article layout (reading column + optional sticky right-rail ToC) ---------- */
 .article {
   padding-block: 40px 48px;
 }
 
+/* No ToC beside the text: keep the column centered under the logo. */
+.article:not(:has(.toc--rail)) {
+  max-width: calc(var(--measure) + 60px);
+}
+
 .article__layout {
   display: grid;
-  grid-template-columns: minmax(0, var(--measure));
-  justify-content: center;
+  grid-template-columns: minmax(0, 1fr);
   gap: 2rem;
 }
 
 @media (min-width: 1120px) {
   .article__layout--with-toc {
-    grid-template-columns: minmax(0, var(--measure)) 220px;
-    justify-content: space-between;
+    grid-template-columns: minmax(0, 1fr) 240px;
     align-items: start;
-    gap: 3rem;
+    gap: 4rem;
   }
 }
 
@@ -1299,8 +1464,8 @@ a:hover {
 }
 
 .article__title {
-  font-size: clamp(1.65rem, 2.5vw, 2.05rem);
-  line-height: 1.22;
+  font-size: clamp(1.75rem, 1.4rem + 1.5vw, 2.5rem);
+  line-height: 1.18;
   margin-bottom: 0.55rem;
 }
 
@@ -1523,16 +1688,16 @@ a:hover {
 
 /* ---------- Prose (Merriweather 400, left-aligned, ~70ch measure) ---------- */
 .prose {
-  max-width: var(--measure);
   font-family: var(--font-body);
   font-weight: 400;
-  font-size: 1.02rem;
-  line-height: 1.82;
+  font-size: var(--text);
+  line-height: 1.75;
+  overflow-wrap: break-word;
   color: var(--ink-2);
 }
 
-.prose--lead {
-  font-size: 1.02rem;
+.prose > :is(p, ul, ol, blockquote) {
+  max-width: var(--measure);
 }
 
 .prose > :first-child {
