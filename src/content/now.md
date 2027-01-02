@@ -1,9 +1,9 @@
 ---
-updated: 2026-12-08
+updated: 2027-01-02
 ---
 
-Most of my time goes into **Brain** (now running on Go and PostgreSQL), the shared memory and task system my AI agents and I use every day.
+January is about giving my agents a calmer way to work with me. **Hub**, where I follow and steer coding agents, is getting a proper desk for decisions, better voice, and a native Android app that I'm testing now. **Brain**, the memory we share, now keeps the record and the schedule while Hub runs the work.
 
-On the hardware bench, I've been building an ESP32-C3 controller for a Wuzhi ZK10022B bench power supply alongside a shared ESP32 device runtime and ECDSA-signed pull OTA updates. I also shipped a native Swift macOS dictation utility (**Whisper**) and a small family app (**Sprout**) for printable kids' worksheets and coloring pages.
+I'm also spending time with **Blood**, a young programming language. This site is built with it since this month, and so is **object-scan**, a new tool that turns a phone video into a 3D-printable part at its real size. Next up is the first real scan, checked with calipers.
 
-Meanwhile, **Hub** is getting a native Android companion so I can check in with coding agents on the go, **Supernote** keeps syncing handwritten notes into Brain, and **Hindsight** continues its paper-trading soak. This site is back on its original hizzle theme—now with dark mode—with its Now snapshot and project cards synced from Brain.
+**Hindsight** is still paper trading: a dozen strategies run every market day, and none of them touch real money. On the bench, my little Voron 3D printer is waiting for a fresh set of motion parts.

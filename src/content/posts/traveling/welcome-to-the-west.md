@@ -10,7 +10,7 @@ brainId: "cl0v0xid"
 
 Just this past weekend, our TNTT chapter went to the first ever Knights of Eucharist convention. With eight regions of TNTT that makes up the 1000- people at the convention, our chapter is part of the West side. Otherwise known as.. Mien Tay.
 
-![](../../../assets/brain/e21b13dd-12fd-4125-a3c5-48b95794edcb.webp)
+![The Gateway Arch in black and white, seen from below against a stormy sky.](../../../assets/brain/e21b13dd-12fd-4125-a3c5-48b95794edcb.webp)
 
 *This is the St. Louis Gateway, otherwise known as the Gateway to the West. Representing TNTT from the West Side. We welcome you.*
 

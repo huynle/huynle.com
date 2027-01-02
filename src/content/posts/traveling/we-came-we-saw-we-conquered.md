@@ -15,7 +15,7 @@ Lets pick up where we left off eh?
 Moab. The one place where boys go to become men.. and girls to become boys.
 
 
-![](https://3.bp.blogspot.com/-AYteeImNNOE/UQtSyqoofVI/AAAAAAAAEm4/-2SVIEC5gL0/s1600/IMG_3303-Edit.JPG)
+![Four friends standing across an empty desert road beside a pickup truck and trailer, in black and white.](../../../assets/brain/781f8b18-9794-4ea9-8901-59b8c2eaaddd.jpg)
 
 
 <br />After weeks of planning to spend a few days after Christmas in The Maze District in Canyonlands National Park, we realized that we needed a back up plan. In this desolate place, the weather could be our friends, or it could be our enemy. For a good week before heading out, our eyes were glued on the weather forecast. The morning of the 23rd of December (T-minus 2 days), we called an all hands meeting to make the final decisions.<br />

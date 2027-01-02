@@ -13,7 +13,7 @@ brainId: "07m5i0wj"
 The Great Sand Dunes National Park
 
 
-![](https://1.bp.blogspot.com/-FAN6c00EZGg/USuLObr45cI/AAAAAAAAEqk/bZ0UpAe3S1M/s1600/IMG_1261.JPG)
+![Three friends posing at night by the entrance sign of Great Sand Dunes National Park.](../../../assets/brain/ebb999a8-ba0d-4702-a126-192c3957292e.jpg)
 
 
 According to Webster's dictionary... an adventure is "an undertaking usually involving danger and unknown risks"

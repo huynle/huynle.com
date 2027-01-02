@@ -50,7 +50,7 @@ K40 Laser Engraver
 
   - works with MKS SBASE - MKS SBase boards LPC1768
     - pinout for MKS board -
-      ![](https://ae01.alicdn.com/kf/HTB1j9yDRpXXXXXOaFXXq6xXFXXX9/MKS-SBASE-V1-3-3d-drucker-controller-32bit-Arm-plattform-Glatte-steuerkarte-open-source-MCU-LPC1768.jpg)
+      ![The MKS SBASE controller board with its connectors labelled: motors, limit switches, displays, power, heaters and sensors.](../../../../assets/brain/817310e7-aecb-49f5-aeab-36ef97f25f36.webp)
 
     - SUPPORTING DOCS
       - <https://github.com/gnea/grbl-LPC/issues/5>

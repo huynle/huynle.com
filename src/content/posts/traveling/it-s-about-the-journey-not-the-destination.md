@@ -12,7 +12,7 @@ Once again... we found the adrenaline rush just sitting around and planning for 
 <br />
 
 
-![](https://3.bp.blogspot.com/-pMB_Rpksf2A/UPkFQB3EOVI/AAAAAAAAEjs/2AqwAAAZl34/s1600/IMG_3309-Edit.JPG)
+![A straight, empty road running toward red mesas, with patches of snow on both sides.](../../../assets/brain/556dcde5-1544-4c02-ad56-559e0e66f1e3.jpg)
 
 
 <br />

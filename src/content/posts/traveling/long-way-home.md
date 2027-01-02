@@ -18,7 +18,7 @@ There are moments where my heart would race knowing the potential danger we were
 <br />
 
 
-![](../../../assets/brain/c419e4ae-0b43-4524-9897-4f3e60ed758f.webp)
+![A tall pine in front of steep canyon cliffs under heavy clouds.](../../../assets/brain/c419e4ae-0b43-4524-9897-4f3e60ed758f.webp)
 
 
 Note to self. He'll push you to your limit. But He will never let you fall.

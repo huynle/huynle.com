@@ -12,4 +12,4 @@ This is a self-picture from a morning hike in The Needles in Canyonlands Nationa
 
 <br />
 
-![](../../../assets/brain/7e6fa3d8-866e-4909-afe1-3af2db513aa7.webp)
+![A hiker sitting on a red boulder beside two orange backpacks, looking toward sandstone spires.](../../../assets/brain/7e6fa3d8-866e-4909-afe1-3af2db513aa7.webp)
