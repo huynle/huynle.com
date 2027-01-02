@@ -47,6 +47,32 @@ Routes: posts `/posts/<path>/`, wiki `/wiki/` + `/posts/wiki/<slug>/`, projects 
 **Updates** timeline from its logs), logs `/log/` (all updates, newest first) and `/log/<date>-<slug>/` (one update),
 plus a **Latest Updates** section on the home page. Logs are in `rss.xml` and `search-index.json`.
 
+### What a page can hold, besides ordinary Markdown
+
+- **Caption:** the image title. `![What the picture shows](attachment:<id> "The caption")`. Always write the
+  description; it is read aloud and shown when the picture can't load.
+- **Side by side:** put images on consecutive lines, with no empty line between them.
+- **Cover and thumbnail:** chosen by the build. A photo (not a PNG) near the start of a post, or its only one, moves to
+  the top; the same picture is used in lists and in the photo grid on `/adventures/`.
+- **Steps:** a ` ```flow ` fence, one `Title | detail` per line.
+- **Flowchart:** a ` ```mermaid ` fence holding a Mermaid `flowchart`. It is drawn to SVG at build time in the site's own
+  colours (`site/flowchart.blood`), with a narrower drawing for phones and a text version. Author colours, links and
+  click handlers are ignored. Other Mermaid diagrams, and charts with a mistake, stay an ordinary code block.
+  For phones, keep labels short and at most four decisions, and alternate the side a branch leaves on.
+
+      ```mermaid
+      ---
+      title: How a Brain entry becomes a page
+      ---
+      flowchart TD
+        A([A Brain entry]) --> B{Marked public?}
+        B -->|no| C[Stays in Brain]
+        B -->|yes| D([Published])
+      ```
+
+Posts under 80 words are labelled as notes. Two lists are kept by hand in `site/curated.blood`: the "Start here" picks
+on the home page, and the tag aliases (a retired tag also needs a redirect in `nginx.conf`; a test checks it).
+
 ## Publishing from Brain
 
 `src/content/projects/`, `src/content/now.md`, `src/content/posts/` (except `draft-example.md`), `src/content/logs/`

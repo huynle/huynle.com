@@ -81,120 +81,232 @@
     if (e.viewTransition && from) nameTitle(from.url, e.viewTransition);
   });
 
-  // Safe DOM highlighter for search snippets (zero innerHTML)
-  const appendHighlighted = (parent, text, tokens) => {
-    if (!text) return;
-    if (!tokens.length) {
-      parent.textContent = text;
-      return;
-    }
-    const escaped = tokens.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
-    const re = new RegExp(`(${escaped})`, 'gi');
-    const parts = text.split(re);
-    parts.forEach((part, idx) => {
-      if (!part) return;
-      if (idx % 2 === 1) {
-        const mark = document.createElement('mark');
-        mark.textContent = part;
-        parent.appendChild(mark);
-      } else {
-        parent.appendChild(document.createTextNode(part));
-      }
-    });
-  };
-
   let searchIndexPromise = null;
   const loadSearchIndex = () => {
     if (!searchIndexPromise) {
       searchIndexPromise = fetch('/search-index.json')
         .then((r) => (r.ok ? r.json() : []))
-        .catch(() => []);
+        .catch(() => [])
+        .then(prepareIndex);
     }
     return searchIndexPromise;
   };
 
-  const scoreItem = (item, tokens) => {
-    const title = (item.title || '').toLowerCase();
-    const summary = (item.summary || '').toLowerCase();
-    const body = (item.body || '').toLowerCase();
-    const tags = (item.tags || []).join(' ').toLowerCase();
-    const section = (item.section || '').toLowerCase();
-    let total = 0;
+  /* ---- Search: full text, small typos forgiven. Results are built from text nodes only (no innerHTML). ---- */
+  const isWordChar = (c) => c !== undefined && /[\p{L}\p{N}]/u.test(c);
 
-    for (const tok of tokens) {
+  // Where any of `words` occurs in `low` (lower case). Short words only count at the start of a word.
+  const findWords = (low, words) => {
+    const hits = [];
+    for (const w of words) {
+      for (let at = low.indexOf(w); at !== -1; at = low.indexOf(w, at + w.length)) {
+        const starts = !isWordChar(low[at - 1]);
+        if (starts || w.length > 3) hits.push({ at, end: at + w.length, starts });
+      }
+    }
+    return hits;
+  };
+
+  // True when `a` turns into `b` with at most `max` single-letter slips (a swap of two neighbours counts as one).
+  const slips = (a, b, max) => {
+    if (Math.abs(a.length - b.length) > max) return max + 1;
+    let before = [];
+    let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+    for (let i = 1; i <= a.length; i++) {
+      const row = [i];
+      for (let j = 1; j <= b.length; j++) {
+        row[j] = Math.min(prev[j] + 1, row[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+        if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) row[j] = Math.min(row[j], before[j - 2] + 1);
+      }
+      if (Math.min(...row) > max) return max + 1;
+      before = prev;
+      prev = row;
+    }
+    return prev[b.length];
+  };
+
+  const prepareIndex = (items) => {
+    const vocabulary = new Map();
+    const docs = items.map((item) => {
+      const fields = {
+        title: (item.title || '').toLowerCase(),
+        tags: (item.tags || []).join(' ').toLowerCase(),
+        section: (item.section || '').toLowerCase(),
+        summary: (item.summary || '').toLowerCase(),
+        body: (item.body || '').toLowerCase(),
+      };
+      for (const w of new Set(Object.values(fields).join(' ').match(/\p{L}[\p{L}\p{N}]{3,}/gu) || [])) {
+        vocabulary.set(w, (vocabulary.get(w) || 0) + 1);
+      }
+      return { item, fields };
+    });
+    return { docs, vocabulary };
+  };
+
+  // A word no page contains is replaced by the closest words that do occur.
+  const widen = (word, index) => {
+    const known = index.docs.some((d) => Object.values(d.fields).some((f) => findWords(f, [word]).length));
+    if (known || word.length < 4) return [word];
+    const max = word.length > 7 ? 2 : 1;
+    let best = max + 1;
+    let found = [];
+    for (const [candidate, count] of index.vocabulary) {
+      const n = slips(word, candidate, max);
+      if (n > max || n > best) continue;
+      if (n < best) found = [];
+      best = n;
+      found.push([candidate, count]);
+    }
+    found.sort((a, b) => b[1] - a[1]);
+    return found.length ? found.slice(0, 3).map((f) => f[0]) : [word];
+  };
+
+  const WEIGHTS = { title: 12, tags: 8, section: 4, summary: 5, body: 2 };
+  const scoreDoc = (doc, groups) => {
+    let total = 0;
+    for (const words of groups) {
       let s = 0;
-      if (title.includes(tok)) s += title.startsWith(tok) ? 14 : 10;
-      if (tags.includes(tok)) s += 7;
-      if (section.includes(tok)) s += 4;
-      if (summary.includes(tok)) s += 5;
-      if (body.includes(tok)) s += 2;
-      if (s === 0) return 0; // require all tokens to match somewhere
+      for (const [field, weight] of Object.entries(WEIGHTS)) {
+        const hits = findWords(doc.fields[field], words);
+        if (!hits.length) continue;
+        s += hits.some((h) => h.starts) ? weight : weight / 2;
+        if (field === 'body') s += Math.min(hits.length - 1, 6) / 2;
+      }
+      if (!s) return 0; // every word has to appear somewhere on the page
       total += s;
     }
     return total;
   };
 
-  const renderSearchResults = (listEl, statusEl, items, query, maxCount) => {
-    listEl.replaceChildren();
-    const trimmed = query.trim();
-    const tokens = trimmed.toLowerCase().split(/\s+/).filter(Boolean);
-
-    if (!tokens.length) {
-      const recent = items.slice(0, maxCount);
-      statusEl.textContent = `${items.length} pages indexed — start typing to filter`;
-      recent.forEach((item) => listEl.appendChild(buildResultNode(item, [])));
-      return;
+  // The sentence that matches most of the search words, trimmed around the first match.
+  const EXCERPT = 190;
+  const bestExcerpt = (doc, groups) => {
+    const { item } = doc;
+    let best = { text: item.summary || (item.body || '').slice(0, EXCERPT), score: 0 };
+    const consider = (sentence) => {
+      const low = sentence.toLowerCase();
+      const matched = groups.map((words) => findWords(low, words)).filter((h) => h.length);
+      if (!matched.length) return;
+      const score = matched.length * 2 + (matched.every((h) => h.some((x) => x.starts)) ? 1 : 0) + (sentence.length > 40 ? 1 : 0);
+      if (score > best.score) best = { text: sentence, score, first: Math.min(...matched.map((h) => h[0].at)) };
+    };
+    for (const line of `${item.summary || ''}\n${item.body || ''}`.split('\n')) {
+      if (line !== item.title) (line.match(/\S.*?(?:[.!?](?=\s)|$)/g) || []).forEach(consider);
     }
-
-    const matches = items
-      .map((item) => ({ item, score: scoreItem(item, tokens) }))
-      .filter((r) => r.score > 0)
-      .sort((a, b) => b.score - a.score || (b.item.date || '').localeCompare(a.item.date || ''))
-      .slice(0, maxCount);
-
-    statusEl.textContent = matches.length
-      ? `${matches.length} result${matches.length === 1 ? '' : 's'} for “${trimmed}”`
-      : `No results for “${trimmed}”`;
-
-    matches.forEach(({ item }) => listEl.appendChild(buildResultNode(item, tokens)));
+    let { text } = best;
+    if (text.length > EXCERPT && best.first > EXCERPT - 50) {
+      const cut = text.indexOf(' ', best.first - 70);
+      text = `… ${text.slice(cut + 1)}`;
+    }
+    if (text.length > EXCERPT) text = `${text.slice(0, text.lastIndexOf(' ', EXCERPT))} …`;
+    return text;
   };
 
-  const buildResultNode = (item, tokens) => {
-    const li = document.createElement('li');
-    li.className = 'search-result';
-    li.setAttribute('role', 'option');
+  const appendHighlighted = (parent, text, groups) => {
+    let at = 0;
+    const hits = findWords((text || '').toLowerCase(), groups.flat()).sort((a, b) => a.at - b.at || b.end - a.end);
+    for (const h of hits) {
+      if (h.at < at) continue;
+      const mark = document.createElement('mark');
+      mark.textContent = text.slice(h.at, h.end);
+      parent.append(text.slice(at, h.at), mark);
+      at = h.end;
+    }
+    parent.append((text || '').slice(at));
+  };
 
-    const a = document.createElement('a');
+  const buildResultNode = (doc, groups) => {
+    const { item } = doc;
+    const make = (tag, cls) => {
+      const el = document.createElement(tag);
+      if (cls) el.className = cls;
+      return el;
+    };
+    const li = make('li', 'search-result');
+    const a = make('a');
     a.href = item.url;
-
-    const meta = document.createElement('div');
-    meta.className = 'search-result__meta';
-    const sec = document.createElement('span');
-    sec.textContent = item.section || 'Page';
-    meta.appendChild(sec);
-    if (item.date) {
-      const dt = document.createElement('span');
-      dt.textContent = item.date;
-      meta.appendChild(dt);
-    }
-    if (item.tags && item.tags.length) {
-      const tg = document.createElement('span');
-      tg.textContent = item.tags.slice(0, 3).map((t) => `#${t}`).join(' ');
-      meta.appendChild(tg);
-    }
-
-    const title = document.createElement('div');
-    title.className = 'search-result__title';
-    appendHighlighted(title, item.title, tokens);
-
-    const excerpt = document.createElement('div');
-    excerpt.className = 'search-result__excerpt';
-    const text = item.summary || item.body || '';
-    appendHighlighted(excerpt, text.slice(0, 160), tokens);
-
+    const meta = make('div', 'search-result__meta');
+    const tags = (item.tags || []).slice(0, 3).map((t) => `#${t}`).join(' ');
+    [item.section || 'Page', item.date, tags].filter(Boolean).forEach((t) => {
+      const span = make('span');
+      span.textContent = t;
+      meta.append(span);
+    });
+    const title = make('div', 'search-result__title');
+    appendHighlighted(title, item.title, groups);
+    const excerpt = make('div', 'search-result__excerpt');
+    appendHighlighted(excerpt, bestExcerpt(doc, groups), groups);
     a.append(meta, title, excerpt);
-    li.appendChild(a);
+    li.append(a);
     return li;
+  };
+
+  const GROUP_ORDER = ['Projects', 'Writing', 'Workshop', 'Wiki', 'Adventures', 'Log', 'Pages'];
+
+  // Wires one search box (the modal or the /search/ page) and returns a function that redraws it.
+  const makeSearch = ({ input, status, list, filter, max, asOptions, onChange }) => {
+    let group = '';
+    const draw = async () => {
+      const index = await loadSearchIndex();
+      const query = input.value.trim();
+      const words = query.toLowerCase().split(/[\s,;:"“”()]+/).filter(Boolean);
+      const groups = words.map((w) => widen(w, index));
+      const corrected = groups.map((g, i) => (g[0] === words[i] ? '' : g[0])).filter(Boolean);
+      const all = words.length
+        ? index.docs
+            .map((doc) => ({ doc, score: scoreDoc(doc, groups) }))
+            .filter((r) => r.score > 0)
+            .sort((a, b) => b.score - a.score)
+            .map((r) => r.doc)
+        : index.docs;
+      const shown = group ? all.filter((d) => d.item.group === group) : all;
+
+      list.replaceChildren(
+        ...shown.slice(0, max).map((doc) => {
+          const li = buildResultNode(doc, groups);
+          if (asOptions) li.setAttribute('role', 'option');
+          return li;
+        }),
+      );
+      const where = group ? ` in ${group}` : '';
+      const count = `${shown.length} result${shown.length === 1 ? '' : 's'}`;
+      if (!index.docs.length) status.textContent = 'Search could not be loaded. Please try again later.';
+      else if (!words.length) status.textContent = `${shown.length} pages${where}. Start typing to search.`;
+      else if (!shown.length) status.textContent = `No results for “${query}”${where}.`;
+      else if (corrected.length) status.textContent = `No exact match for “${query}”. ${count} for “${corrected.join(', ')}”${where}.`;
+      else status.textContent = `${count} for “${query}”${where}.`;
+
+      if (!filter) return;
+      const present = GROUP_ORDER.filter((g) => g === group || all.some((d) => d.item.group === g));
+      const focused = filter.contains(document.activeElement) ? document.activeElement.dataset.group : null;
+      filter.replaceChildren(
+        ...['', ...present].map((g) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'search-filter__item';
+          btn.dataset.group = g;
+          btn.textContent = g || 'All';
+          btn.setAttribute('aria-pressed', String(g === group));
+          btn.addEventListener('click', () => {
+            group = g;
+            changed();
+          });
+          return btn;
+        }),
+      );
+      if (focused !== null) Array.from(filter.children).find((b) => b.dataset.group === focused)?.focus();
+    };
+    const changed = () => {
+      if (onChange) onChange(input.value.trim(), group);
+      return draw();
+    };
+    input.addEventListener('input', changed);
+    return {
+      draw,
+      setGroup: (g) => {
+        group = GROUP_ORDER.includes(g) ? g : '';
+      },
+    };
   };
 
   document.addEventListener('DOMContentLoaded', () => {
@@ -241,7 +353,10 @@
     });
     document.addEventListener('keydown', (event) => {
       if (event.key === 'Escape') {
-        menus.forEach((menu) => (menu.open = false));
+        menus.forEach((menu) => {
+          if (menu.open && menu.contains(document.activeElement)) menu.querySelector('summary').focus();
+          menu.open = false;
+        });
         if (navToggle && primaryNav && primaryNav.classList.contains('is-open')) {
           navToggle.setAttribute('aria-expanded', 'false');
           primaryNav.classList.remove('is-open');
@@ -337,6 +452,24 @@
       fly();
     }
 
+    // Step diagrams draw themselves once, when they scroll into view
+    const flows = document.querySelectorAll('.flow');
+    if (flows.length && 'IntersectionObserver' in window && !calm.matches) {
+      const seen = new IntersectionObserver(
+        (entries) =>
+          entries.forEach((e) => {
+            if (!e.isIntersecting) return;
+            e.target.classList.add('is-drawn');
+            seen.unobserve(e.target);
+          }),
+        { threshold: 0.1 },
+      );
+      flows.forEach((flow) => {
+        flow.classList.add('will-draw');
+        seen.observe(flow);
+      });
+    }
+
     // List rows: a faint light follows the mouse
     document.addEventListener(
       'pointermove',
@@ -357,7 +490,7 @@
     const lbPrev = lightbox && lightbox.querySelector('[data-lightbox-prev]');
     const lbNext = lightbox && lightbox.querySelector('[data-lightbox-next]');
     const lbClose = lightbox && lightbox.querySelector('[data-lightbox-close]');
-    const articleImgs = Array.from(document.querySelectorAll('.prose img'));
+    const articleImgs = Array.from(document.querySelectorAll('.cover img, .prose img'));
     let lbIndex = 0;
 
     const cleanCaption = (img) => {
@@ -380,7 +513,7 @@
       if (!lightbox || !lbImg || !articleImgs.length) return;
       lbIndex = (idx + articleImgs.length) % articleImgs.length;
       const img = articleImgs[lbIndex];
-      lbImg.src = img.currentSrc || img.src;
+      lbImg.src = img.src; // the full-size file, also where a smaller copy is shown
       lbImg.alt = img.alt || '';
       const cap = cleanCaption(img);
       const counter = articleImgs.length > 1 ? `(${lbIndex + 1} / ${articleImgs.length})` : '';
@@ -423,6 +556,18 @@
     const modalStatus = document.getElementById('search-modal-status');
     const modalResults = document.getElementById('search-modal-results');
     let selectedIdx = -1;
+    const modalSearch =
+      modal && modalInput && modalStatus && modalResults
+        ? makeSearch({
+            input: modalInput,
+            status: modalStatus,
+            list: modalResults,
+            filter: document.getElementById('search-modal-filter'),
+            max: 20,
+            asOptions: true,
+            onChange: () => (selectedIdx = -1),
+          })
+        : null;
 
     const updateSelection = (nextIdx) => {
       if (!modalResults) return;
@@ -436,15 +581,14 @@
       rows[selectedIdx].scrollIntoView({ block: 'nearest' });
     };
 
-    const openSearchModal = async () => {
-      if (!modal || !modalInput || !modalStatus || !modalResults) return;
+    const openSearchModal = () => {
+      if (!modalSearch) return;
       if (!modal.open) modal.showModal();
       modalInput.focus();
       modalInput.select();
-      modalStatus.textContent = 'Loading index…';
-      const items = await loadSearchIndex();
-      renderSearchResults(modalResults, modalStatus, items, modalInput.value, 12);
+      modalStatus.textContent = 'Loading…';
       selectedIdx = -1;
+      modalSearch.draw();
     };
 
     document.querySelectorAll('[data-search-open]').forEach((trigger) => {
@@ -461,16 +605,11 @@
       });
     });
 
-    if (modal && modalInput && modalStatus && modalResults) {
+    if (modalSearch) {
       const closeBtn = modal.querySelector('[data-search-close]');
       if (closeBtn) closeBtn.addEventListener('click', () => modal.close());
       modal.addEventListener('click', (e) => {
         if (e.target === modal) modal.close();
-      });
-      modalInput.addEventListener('input', async () => {
-        const items = await loadSearchIndex();
-        renderSearchResults(modalResults, modalStatus, items, modalInput.value, 12);
-        selectedIdx = -1;
       });
       modalInput.addEventListener('keydown', (e) => {
         if (e.key === 'ArrowDown') {
@@ -479,6 +618,9 @@
         } else if (e.key === 'ArrowUp') {
           e.preventDefault();
           updateSelection(selectedIdx - 1);
+        } else if (e.key === 'Escape') {
+          e.preventDefault(); // a search field would only clear its text on the first press
+          modal.close();
         } else if (e.key === 'Enter') {
           const rows = modalResults.querySelectorAll('.search-result a');
           const target = rows[selectedIdx >= 0 ? selectedIdx : 0];
@@ -511,18 +653,24 @@
     const pageResults = document.getElementById('search-page-results');
     if (pageInput && pageStatus && pageResults) {
       const params = new URLSearchParams(window.location.search);
-      const initial = params.get('q') || '';
-      if (initial) pageInput.value = initial;
-      loadSearchIndex().then((items) => {
-        renderSearchResults(pageResults, pageStatus, items, pageInput.value, 50);
-        pageInput.addEventListener('input', () => {
-          renderSearchResults(pageResults, pageStatus, items, pageInput.value, 50);
+      if (params.get('q')) pageInput.value = params.get('q');
+      const pageSearch = makeSearch({
+        input: pageInput,
+        status: pageStatus,
+        list: pageResults,
+        filter: document.getElementById('search-page-filter'),
+        max: 60,
+        onChange: (query, group) => {
           const url = new URL(window.location.href);
-          if (pageInput.value.trim()) url.searchParams.set('q', pageInput.value.trim());
-          else url.searchParams.delete('q');
+          for (const [key, value] of [['q', query], ['in', group]]) {
+            if (value) url.searchParams.set(key, value);
+            else url.searchParams.delete(key);
+          }
           window.history.replaceState(null, '', url);
-        });
+        },
       });
+      pageSearch.setGroup(params.get('in') || '');
+      pageSearch.draw();
     }
   });
 })();

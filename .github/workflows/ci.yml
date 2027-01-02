@@ -86,5 +86,9 @@ jobs:
           test "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:${port}/healthz")" = 200
           test "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:${port}/")" = 200
           test "$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' "http://127.0.0.1:${port}/index.xml")" = "301 http://127.0.0.1:${port}/rss.xml"
+          for pair in 3dprinter:3d-printing mods:modification psu:power-supply; do
+            test "$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' "http://127.0.0.1:${port}/tags/${pair%%:*}/")" = "301 http://127.0.0.1:${port}/tags/${pair##*:}/"
+            test "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:${port}/tags/${pair##*:}/")" = 200
+          done
           test "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:${port}/nope")" = 404
           echo "container smoke test OK"

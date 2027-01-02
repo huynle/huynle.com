@@ -97,15 +97,23 @@ priv fn draw_sun_svg(mut v: web.View<()>) {
 
 // ── Header, Footer, Modals ───────────────────────────────────────────────────
 
-priv fn draw_nav_dropdown(
-    label: str,
-    all_href: str,
-    topics: [TaxonomyGroup],
-    prefix: str,
-    current_path: str,
-    mut v: web.View<()>,
-) {
-    let trigger_cls = if is_nav_current(current_path, all_href) {
+pub struct NavLink {
+    pub href: str
+    pub label: str
+    pub count: u64 = 0u64
+}
+
+priv fn topic_links(all_label: str, prefix: str, topics: [TaxonomyGroup]) -> Vec<NavLink> {
+    let out: Vec<NavLink> = [NavLink { href: prefix.clone(), label: all_label.clone() }]
+    for i in 0..topics.len() {
+        let t = topics[i]
+        out.push(NavLink { href: "${prefix}${t.slug}/", label: t.name.clone(), count: t.post_indices.len() })
+    }
+    out
+}
+
+priv fn draw_nav_menu(label: str, section: str, links: [NavLink], current_path: str, mut v: web.View<()>) {
+    let trigger_cls = if nav_section(current_path) == section {
         "nav-dropdown__trigger is-current"
     } else {
         "nav-dropdown__trigger"
@@ -117,20 +125,17 @@ priv fn draw_nav_dropdown(
                 v.span(class: "nav-dropdown__caret", decorative: true) { v => v.text("▾") }
             }
             v.ul(class: "nav-dropdown__menu") { v =>
-                v.li { v =>
-                    v.link(all_href) { v =>
-                        if current_path == all_href { v.attr("aria-current", "page") }
-                        v.text("All ${label}")
-                    }
-                }
-                for i in 0..topics.len() {
-                    let t = topics[i]
-                    let href = "${prefix}${t.slug}/"
+                for i in 0..links.len() {
+                    let l = links[i]
+                    // The first link is the section's own page: current only on that page itself.
+                    let here = current_path == l.href || (i > 0u64 && is_nav_current(current_path, l.href))
                     v.li { v =>
-                        v.link(href) { v =>
-                            if is_nav_current(current_path, href) { v.attr("aria-current", "page") }
-                            v.span { v => v.text(t.name) }
-                            v.span(class: "nav-dropdown__count") { v => v.text("${t.post_indices.len()}") }
+                        v.link(l.href) { v =>
+                            if here { v.attr("aria-current", "page") }
+                            v.span { v => v.text(l.label) }
+                            if l.count > 0u64 {
+                                v.span(class: "nav-dropdown__count") { v => v.text("${l.count}") }
+                            }
                         }
                     }
                 }
@@ -190,26 +195,25 @@ priv fn draw_header(data: SiteData, current_path: str, mut v: web.View<()>) {
 
             v.nav(id: "primary-nav", class: "site-nav", label: "Primary") { v =>
                 v.ul(class: "nav") { v =>
-                    draw_nav_dropdown("Adventures", "/adventures/", data.adventure_topics, "/adventures/", current_path, mut v)
-                    draw_nav_dropdown("Projects", "/projects/", data.project_topics, "/projects/", current_path, mut v)
-                    draw_nav_dropdown("Workshop", "/workshop/", data.workshop_topics, "/workshop/", current_path, mut v)
-                    let nav_items: [(str, str); 6] = [
-                        ("/wiki/", "Wiki"),
-                        ("/archive/", "Archive"),
-                        ("/posts/", "Posts"),
-                        ("/now/", "Now"),
-                        ("/log/", "Log"),
-                        ("/about/", "About"),
-                    ]
-                    for i in 0..nav_items.len() {
-                        let (href, label) = nav_items[i]
-                        v.li(class: "nav-item") { v =>
-                            v.link(href) { v =>
-                                if is_nav_current(current_path, href) { v.attr("aria-current", "page") }
-                                v.text(label)
-                            }
+                    draw_nav_menu("Projects", "/projects/", topic_links("All projects", "/projects/", data.project_topics), current_path, mut v)
+                    draw_nav_menu("Writing", "/posts/", [
+                        NavLink { href: "/posts/", label: "All writing" },
+                        NavLink { href: "/workshop/", label: "Workshop" },
+                        NavLink { href: "/wiki/", label: "Wiki" },
+                        NavLink { href: "/tags/", label: "Topics & tags" },
+                        NavLink { href: "/archive/", label: "Archive" },
+                    ], current_path, mut v)
+                    draw_nav_menu("Adventures", "/adventures/", topic_links("All adventures", "/adventures/", data.adventure_topics), current_path, mut v)
+                    v.li(class: "nav-item") { v =>
+                        v.link("/log/") { v =>
+                            if nav_section(current_path) == "/log/" { v.attr("aria-current", "page") }
+                            v.text("Log")
                         }
                     }
+                    draw_nav_menu("About", "/about/", [
+                        NavLink { href: "/about/", label: "About me" },
+                        NavLink { href: "/now/", label: "Now" },
+                    ], current_path, mut v)
                 }
             }
         }
@@ -257,7 +261,7 @@ priv fn draw_search_modal(mut v: web.View<()>) {
                 draw_search_svg("search-modal__icon", mut v)
                 v.el("input", id: "search-modal-input", class: "search-modal__input", label: "Search site") { v =>
                     v.attr("type", "search")
-                    v.attr("placeholder", "Search posts, wiki, projects, tags…")
+                    v.attr("placeholder", "Search the whole site…")
                     v.attr("autocomplete", "off")
                 }
                 v.el("button", class: "search-modal__close", label: "Close search") { v =>
@@ -266,6 +270,7 @@ priv fn draw_search_modal(mut v: web.View<()>) {
                     v.text("Esc")
                 }
             }
+            v.div(id: "search-modal-filter", class: "search-filter", role: "group", label: "Show results from") { _ => () }
             v.div(id: "search-modal-status", class: "search-modal__status") { v =>
                 v.attr("aria-live", "polite")
             }
@@ -385,6 +390,26 @@ pub struct PostListOptions {
     pub show_tags: bool = false
     pub show_read_more: bool = false
     pub use_lastmod: bool = false
+    pub hide_thumbs: bool = false
+}
+
+priv fn draw_img(src: str, alt: str, w: u64, h: u64, lazy: bool, mut v: web.View<()>) {
+    v.el("img") { v =>
+        v.attr("src", src)
+        v.attr("alt", alt)
+        if w > 0u64 && h > 0u64 {
+            v.attr("width", "${w}")
+            v.attr("height", "${h}")
+        }
+        if lazy {
+            v.attr("loading", "lazy")
+            v.attr("decoding", "async")
+        }
+    }
+}
+
+priv fn draw_note_mark(mut v: web.View<()>) {
+    v.span(class: "tag tag--note") { v => v.text("note") }
 }
 
 pub fn draw_post_list(
@@ -398,13 +423,15 @@ pub fn draw_post_list(
             let post = posts[indices[i]]
             let display_date = if opts.use_lastmod { post.effective_date() } else { post.date }
             let post_href = "/posts/${post.id}/"
-            v.li(class: "post-row") { v =>
+            let thumb = if opts.hide_thumbs { "" } else if post.image is .Some(img) { img.thumb.clone() } else { "" }
+            v.li(class: if thumb.is_empty() { "post-row" } else { "post-row post-row--thumb" }) { v =>
                 v.span(class: "post-row__date mono muted") { v =>
                     draw_formatted_date(display_date, mut v)
                 }
-                v.div { v =>
+                v.div(class: "post-row__body") { v =>
                     v.h3(class: "post-row__title") { v =>
                         v.link(post_href) { v => v.text(post.title) }
+                        if post.is_note() { draw_note_mark(mut v) }
                         if post.draft {
                             v.span(class: "tag tag--draft") { v => v.text("draft") }
                         }
@@ -437,12 +464,134 @@ pub fn draw_post_list(
                         }
                     }
                 }
+                if !thumb.is_empty() {
+                    // The title is the link for keyboards and screen readers; this one is for a thumb or a mouse.
+                    v.link(post_href, class: "post-row__thumb") { v =>
+                        v.attr("tabindex", "-1")
+                        v.attr("aria-hidden", "true")
+                        draw_img(thumb, "", 120u64, 80u64, true, mut v)
+                    }
+                }
             }
         }
     }
 }
 
-pub fn draw_project_list(projects: [Project], indices: [u64], mut v: web.View<()>) {
+pub fn draw_photo_grid(posts: [Post], indices: [u64], mut v: web.View<()>) {
+    v.ul(class: "photo-grid") { v =>
+        for i in 0..indices.len() {
+            let post = posts[indices[i]]
+            v.li(class: "photo-card") { v =>
+                v.link("/posts/${post.id}/") { v =>
+                    let card = if post.image is .Some(img) { img.card.clone() } else { "" }
+                    if card.is_empty() {
+                        v.span(class: "photo-card__blank", decorative: true) { _ => () }
+                    } else {
+                        draw_img(card, "", 720u64, 480u64, i > 2u64, mut v)
+                    }
+                    v.h3(class: "photo-card__title") { v => v.text(post.title) }
+                }
+                v.p(class: "photo-card__meta") { v =>
+                    draw_formatted_date(post.date, mut v)
+                    if post.is_note() { draw_note_mark(mut v) }
+                }
+            }
+        }
+    }
+}
+
+pub fn draw_cover(img: PostImage, mut v: web.View<()>) {
+    v.el("figure", class: if img.h > img.w { "cover cover--tall" } else { "cover" }) { v =>
+        v.el("img") { v =>
+            v.attr("src", img.url)
+            if !img.mid.is_empty() {
+                v.attr("srcset", "${img.mid} ${img.mid_w}w, ${img.url} ${img.w}w")
+                v.attr("sizes", "(min-width: 820px) 768px, 100vw")
+            }
+            v.attr("alt", img.alt)
+            v.attr("width", "${img.w}")
+            v.attr("height", "${img.h}")
+            v.attr("fetchpriority", "high")
+        }
+        if !img.caption.is_empty() { v.el("figcaption") { v => v.text(img.caption) } }
+    }
+}
+
+pub fn draw_related(posts: [Post], indices: [u64], mut v: web.View<()>) {
+    if indices.is_empty() { return }
+    v.section(class: "related") { v =>
+        v.attr("aria-labelledby", "related-title")
+        v.h2(id: "related-title", class: "kicker mono") { v => v.text("Related") }
+        draw_link_cards(posts, indices, [], mut v)
+    }
+}
+
+/// A row of up to four posts with a small picture where there is one. `kinds` adds a word above each title.
+pub fn draw_link_cards(posts: [Post], indices: [u64], kinds: [str], mut v: web.View<()>) {
+    v.ul(class: "link-cards") { v =>
+        for i in 0..indices.len() {
+            let post = posts[indices[i]]
+            let thumb = if post.image is .Some(img) { img.thumb.clone() } else { "" }
+            v.li { v =>
+                v.link("/posts/${post.id}/", class: "link-card") { v =>
+                    if !thumb.is_empty() { draw_img(thumb, "", 120u64, 80u64, true, mut v) }
+                    v.span(class: "link-card__text") { v =>
+                        v.span(class: "link-card__kind") { v =>
+                            if i < kinds.len() { v.text(kinds[i]) } else { draw_formatted_date(post.date, mut v) }
+                        }
+                        v.span(class: "link-card__title") { v => v.text(post.title) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub const ACTIVITY_DAYS: u64 = 90u64
+
+// A small line for the last 90 days: a dot per log entry, a ring for the card's own last update.
+// The window ends at the newest date on the site, so the same content always builds the same page.
+priv fn draw_activity(p: Project, logs: [LogEntry], last_day: u64, mut v: web.View<()>) {
+    let days: Vec<u64> = []
+    for i in 0..logs.len() {
+        if logs[i].project != p.id { continue }
+        let n = logs[i].date.day_number()
+        if n <= last_day && last_day - n <= ACTIVITY_DAYS { days.push(n) }
+    }
+    let noun = if days.len() == 1u64 { "update" } else { "updates" }
+    v.el("svg", class: "activity") { v =>
+        v.attr("viewBox", "0 0 196 12")
+        v.attr("role", "img")
+        v.attr("aria-label", "${days.len()} ${noun} in the last ${ACTIVITY_DAYS} days")
+        v.el("path", class: "activity__line") { v => v.attr("d", "M4 6H192") }
+        let edited = p.updated.day_number()
+        if edited <= last_day && last_day - edited <= ACTIVITY_DAYS {
+            v.el("circle", class: "activity__edit") { v =>
+                v.attr("cx", "${8u64 + (ACTIVITY_DAYS - (last_day - edited)) * 2u64}")
+                v.attr("cy", "6")
+                v.attr("r", "4")
+            }
+        }
+        for i in 0..days.len() {
+            v.el("circle", class: "activity__log") { v =>
+                v.attr("cx", "${8u64 + (ACTIVITY_DAYS - (last_day - days[i])) * 2u64}")
+                v.attr("cy", "6")
+                v.attr("r", "2.5")
+            }
+        }
+    }
+}
+
+pub fn draw_project_list(projects: [Project], indices: [u64], logs: [LogEntry], mut v: web.View<()>) {
+    let last_day: u64 = 0u64
+    for i in 0..projects.len() {
+        let n = projects[i].updated.day_number()
+        if n > last_day { last_day = n }
+    }
+    for i in 0..logs.len() {
+        let n = logs[i].date.day_number()
+        if n > last_day { last_day = n }
+    }
     v.el("ol", class: "index-list project-list") { v =>
         for i in 0..indices.len() {
             let p = projects[indices[i]]
@@ -459,6 +608,7 @@ pub fn draw_project_list(projects: [Project], indices: [u64], mut v: web.View<()
                 v.div(class: "project__meta mono") { v =>
                     draw_status(p.status, mut v)
                     v.span(class: "muted") { v => draw_formatted_date(p.updated, mut v) }
+                    draw_activity(p, logs, last_day, mut v)
                 }
             }
         }
@@ -566,15 +716,63 @@ pub fn draw_toc(headings: [TocHeading], inline_variant: bool, mut v: web.View<()
     }
 }
 
-pub fn draw_tag_cloud(tags: [TagCloudItem], mut v: web.View<()>) {
-    if tags.is_empty() { return }
-    v.div(class: "tagcloud", role: "list", label: "Tag cloud") { v =>
-        for i in 0..tags.len() {
-            let t = tags[i]
-            let cls = "tagcloud__item tagcloud__item--${t.tier}"
-            v.link("/tags/${t.slug}/", class: cls, role: "listitem") { v =>
-                v.text(t.name)
-                v.el("sup", class: "tagcloud__count") { v => v.text("${t.count}") }
+pub fn draw_topic_pill(href: str, name: str, count: u64, mut v: web.View<()>) {
+    v.link(href, class: "topic-pill mono") { v =>
+        v.text("${name} ")
+        v.span(class: "muted") { v => v.text("(${count})") }
+    }
+}
+
+/// Tags used by more than one post, most used first.
+pub fn common_tags(tags: [TaxonomyGroup]) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for i in 0..tags.len() {
+        if tags[i].post_indices.len() > 1u64 { out.push(i) }
+    }
+    out.sort_by { a, b =>
+        let ca = tags[a].post_indices.len()
+        let cb = tags[b].post_indices.len()
+        if ca > cb { .Less } else if ca < cb { .Greater } else { cmp_str_ci(tags[a].name, tags[b].name) }
+    }
+    out
+}
+
+/// Every tag under its first letter.
+pub fn draw_tag_index(tags: [TaxonomyGroup], mut v: web.View<()>) {
+    let letters: Vec<(str, Vec<u64>)> = []
+    for i in 0..tags.len() {
+        let b = tags[i].slug.byte(0u64)
+        let letter = if b >= 'a' && b <= 'z' { std.text.upper(tags[i].slug[0u64..1u64].clone()) } else { "0–9" }
+        let last = letters.len()
+        if last > 0u64 {
+            let (name, _ids) = letters[last - 1u64]
+            if name == letter {
+                letters[last - 1u64].1.push(i)
+                continue
+            }
+        }
+        letters.push((letter, [i]))
+    }
+    v.el("dl", class: "tag-index") { v =>
+        for li in 0..letters.len() {
+            let (letter, ids) = letters[li]
+            v.div(class: "tag-index__group") { v =>
+                v.el("dt") { v => v.text(letter) }
+                v.el("dd") { v =>
+                    v.ul { v =>
+                        for k in 0..ids.len() {
+                            let t = tags[ids[k]]
+                            v.li { v =>
+                                v.link("/tags/${t.slug}/") { v =>
+                                    v.text(t.name)
+                                    if t.post_indices.len() > 1u64 {
+                                        v.span(class: "tag-index__count") { v => v.text(" ${t.post_indices.len()}") }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }

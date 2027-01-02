@@ -1,0 +1,133 @@
+namespace huynle_site
+
+priv fn make_post(id: str, tags: Vec<str>, topics: Vec<str>, day: u8) -> Post {
+    Post {
+        id: id.clone(), title: id.clone(), date: Date { year: 2024u32, month: 1u8, day }, lastmod: .None, summary: "",
+        tags: tags.clone(), draft: false, section: "projs", project_topics: [], workshop_topics: topics.clone(), adventure_topics: [],
+        archived: false, body: "", html: "", headings: [], words: 200u64,
+    }
+}
+
+priv const NO_NEIGHBOURS: AdjacentPosts = AdjacentPosts { prev: .None, next: .None }
+
+test "tag aliases merge duplicates and keep everything else" {
+    let tags = canonical_tags(["psu", "lab", "power supply", "Mods", "3dprinter"])
+    assert std.text.join(tags, "|") == "power supply|lab|modification|3d-printing"
+    // An alias never points at another alias.
+    for i in 0..TAG_ALIASES.len() {
+        let (_from, to) = TAG_ALIASES[i]
+        for j in 0..TAG_ALIASES.len() {
+            let (other, _t) = TAG_ALIASES[j]
+            assert slugify_topic(to) != slugify_topic(other)
+        }
+    }
+}
+
+test "related posts need a shared tag or topic" {
+    let posts = [
+        make_post("a/one", ["radio"], ["CNC"], 1u8),
+        make_post("b/two", ["git"], [], 2u8),
+        make_post("c/three", ["Radio"], [], 3u8),
+        make_post("a/four", [], ["CNC"], 4u8),
+    ]
+    let r = related_posts(posts, 0u64, NO_NEIGHBOURS)
+    assert r.len() == 2u64
+    assert r[0] == 2u64
+    assert r[1] == 3u64
+    assert related_posts(posts, 1u64, NO_NEIGHBOURS).is_empty()
+}
+
+test "related posts skip archived posts, stubs and neighbours, prefer the same folder, and stop at three" {
+    let posts: Vec<Post> = []
+    for i in 0u64..8u64 { posts.push(make_post(if i == 7u64 { "x/same/near" } else { "y/p${i}" }, [], ["CNC"], (i + 1u64).to_u8())) }
+    posts.push(make_post("x/same/me", [], ["CNC"], 1u8))
+    posts[0].archived = true
+    posts[1].words = 3u64
+    let r = related_posts(posts, 8u64, AdjacentPosts { prev: .Some(2u64), next: .None })
+    assert r.len() == 3u64
+    assert r[0] == 7u64
+    assert !r.contains(0u64)
+    assert !r.contains(1u64)
+    assert !r.contains(2u64)
+}
+
+test "every page belongs to one of the five menu items" {
+    assert nav_section("/posts/wiki/t1agybfi/") == "/posts/"
+    assert nav_section("/wiki/") == "/posts/"
+    assert nav_section("/workshop/cnc/") == "/posts/"
+    assert nav_section("/archive/") == "/posts/"
+    assert nav_section("/now/") == "/about/"
+    assert nav_section("/posts/traveling/moab-utah/") == "/adventures/"
+    assert nav_section("/projects/brain/") == "/projects/"
+    assert nav_section("/log/x/") == "/log/"
+    assert nav_section("/") == ""
+}
+
+priv fn photos() -> ImageSet {
+    let s = ImageSet.new()
+    s.add("a.webp", "/assets/a.webp", 1600u64, 900u64)
+    s.add("b.webp", "/assets/b.webp", 1200u64, 800u64)
+    s.add("shot.png", "/assets/shot.png", 900u64, 400u64)
+    s
+}
+
+test "an image title becomes a caption, and the size is filled in" {
+    let out = render_markdown("![A hill](../assets/brain/a.webp \"Near <b>home</b>\")\n", photos()).html
+    assert out.contains("<figure class=\"photo\"><img src=\"/assets/a.webp\" alt=\"A hill\" width=\"1600\" height=\"900\"><figcaption>Near &lt;b&gt;home&lt;/b&gt;</figcaption></figure>")
+    assert !out.contains("title=")
+}
+
+test "images on consecutive lines sit side by side" {
+    let out = render_markdown("Before.\n\n![one](../assets/brain/a.webp \"One\")\n![two](../assets/brain/b.webp)\n\nAfter.\n", photos()).html
+    assert out.contains("<div class=\"photo-row\"><figure class=\"photo\">")
+    assert out.split("<figure").len() == 3u64
+    assert !out.contains("<p></p>")
+    assert !out.contains("<p><div")
+}
+
+test "an image inside a sentence or a link stays in place" {
+    let inline = render_markdown("Press ![key](../assets/brain/shot.png) to go.\n", photos()).html
+    assert !inline.contains("<figure")
+    let linked = render_markdown("[![key](../assets/brain/shot.png)](https://example.com)\n", photos()).html
+    assert !linked.contains("<figure")
+}
+
+test "a line of text followed by an image splits into a paragraph and a figure" {
+    let out = render_markdown("Final design\n![x](../assets/brain/shot.png \"Done\")\n", photos()).html
+    assert out.contains("<p>Final design</p>")
+    assert out.contains("<figcaption>Done</figcaption>")
+    assert !out.contains("<p></p>")
+}
+
+test "images far down the page load lazily" {
+    let long = "word "
+    while long.len() < 2000u64 { long.push("word ") }
+    let out = render_markdown("![a](../assets/brain/a.webp)\n\n${long}\n\n![b](../assets/brain/b.webp)\n", photos()).html
+    assert out.split("loading=\"lazy\"").len() == 2u64
+}
+
+test "a photo near the start moves up to become the cover" {
+    let r = render_markdown("Short intro.\n\n![Hill](../assets/brain/a.webp \"Cap\")\n\nText.\n", photos())
+    let p = choose_post_image(r.html, photos())
+    assert p.cover
+    assert !p.html.contains("<img")
+    assert !p.html.contains("<figure")
+    let .Some(img) = p.image else { assert false; return }
+    assert img.alt == "Hill"
+    assert img.caption == "Cap"
+}
+
+test "a screenshot is used in lists but never as a cover" {
+    let r = render_markdown("![x](../assets/brain/shot.png)\n", photos())
+    let p = choose_post_image(r.html, photos())
+    assert !p.cover
+    assert p.image is .Some(_)
+    assert p.html.contains("<img")
+    let none = choose_post_image("<p>No pictures</p>", photos())
+    assert none.image is .None
+}
+
+test "the empty line that opens an older post is dropped" {
+    assert trim_lead("<br>\n<p>One</p>") == "<p>One</p>"
+    assert trim_lead("\n<p><br>One<br>two</p>") == "<p>One<br>two</p>"
+}

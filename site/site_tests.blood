@@ -9,6 +9,17 @@ test "parse_date and date formatters" {
     assert d.rfc822() == "Tue, 20 Oct 2026 00:00:00 GMT"
 }
 
+test "day_number counts days across months and leap years" {
+    assert (Date { year: 1970u32, month: 1u8, day: 1u8 }).day_number() == 0u64
+    assert (Date { year: 2024u32, month: 3u8, day: 1u8 }).day_number() == 19783u64
+    assert (Date { year: 2027u32, month: 1u8, day: 2u8 }).day_number() == 20820u64
+}
+
+test "flow fences become an escaped step list" {
+    let out = render_markdown("```flow\nBrain | notes & <b>plans</b>\nSite\n```\n", ImageSet.new()).html
+    assert out.contains("<ol class=\"flow\"><li><strong>Brain</strong> <span>notes &amp; &lt;b&gt;plans&lt;/b&gt;</span></li><li><strong>Site</strong></li></ol>")
+}
+
 test "slugify_topic normalizes punctuation and whitespace" {
     assert slugify_topic("3D Printers") == "3d-printers"
     assert slugify_topic("K40 Laser") == "k40-laser"
@@ -30,9 +41,14 @@ test "reading_time ignores code fences and has min 1" {
     assert reading_time("hello world") == 1u64
 }
 
-test "extract_search_text strips fences images tags and markdown" {
-    let md = "# Heading\n\nSee [Klipper](https://example.com) ![alt](pic.png) <b>bold</b>.\n```sh\necho secret\n```"
-    assert extract_search_text(md, 600u64) == "Heading See Klipper bold ."
+test "html_to_text keeps the whole page as readable lines" {
+    let md = "# Heading\n\nSee [Klipper](https://example.com) ![alt](pic.png) **bold** &amp; more.\nSame sentence.\n\n- one\n- two\n\n```sh\nmake flash\n```\n"
+    let text = html_to_text(render_markdown(md, ImageSet.new()).html)
+    assert text.contains("Heading\n")
+    assert text.contains("See Klipper bold & more.")
+    assert text.contains("one\ntwo")
+    assert text.contains("make flash")
+    assert !text.contains("pic.png")
 }
 
 test "slugify_heading matches github-slugger day headings" {
@@ -43,7 +59,7 @@ test "slugify_heading matches github-slugger day headings" {
 }
 
 test "render_markdown sanitizes unsafe html and attributes" {
-    let assets = Map.new<str, str>()
+    let assets = ImageSet.new()
     let bad = "<script>alert(1)</script>\n\n<iframe src=\"https://evil.example\"></iframe>\n\n<p style=\"color:red\" onclick=\"x()\">Safe</p>\n\n[x](javascript:alert(1)) <a href=\"jav&#x61;script:alert(1)\">y</a>\n\n<svg onload=\"alert(1)\"><circle r=\"1\"/></svg>\n\n<details ontoggle=\"x()\"><summary>More</summary>Text</details>\n\nLine<br />two <sup>1</sup> <u>u</u>"
     let r = render_markdown(bad, assets)
     assert !r.html.contains("<script")
@@ -62,7 +78,7 @@ test "render_markdown sanitizes unsafe html and attributes" {
 }
 
 test "render_markdown highlights code with dracula classes and zero inline styles" {
-    let assets = Map.new<str, str>()
+    let assets = ImageSet.new()
     let src = "```js\nconst a = 1;\n```\n"
     let r = render_markdown(src, assets)
     assert r.html.contains("<pre class=\"astro-code dracula\" tabindex=\"0\" data-language=\"js\">")
@@ -72,8 +88,8 @@ test "render_markdown highlights code with dracula classes and zero inline style
 }
 
 test "render_markdown rewrites brain asset images and extracts headings and footnotes" {
-    let assets = Map.new<str, str>()
-    assets.insert("abc.webp", "/assets/abc.1234567890ab.webp")
+    let assets = ImageSet.new()
+    assets.add("abc.webp", "/assets/abc.1234567890ab.webp", 1600u64, 900u64)
     let src = "## First part\n\nSee![Photo](../../../assets/brain/abc.webp \"Cap\") and note[^1].\n\n### Sub part\n\n[^1]: Footnote body.\n"
     let r = render_markdown(src, assets)
     assert r.html.contains("src=\"/assets/abc.1234567890ab.webp\"")
@@ -87,7 +103,7 @@ test "render_markdown rewrites brain asset images and extracts headings and foot
 }
 
 test "parse_post_file and parse_project_file parse yaml frontmatter" {
-    let assets = Map.new<str, str>()
+    let assets = ImageSet.new()
     let raw_post = "---\ntitle: \"Hello, new site\"\ndate: 2026-10-20\nlastmod: 2026-12-10\nsummary: \"A short summary.\"\ntags: [\"meta\", \"site\"]\nprojectTopics: [\"homelab\"]\narchived: false\n---\n\n## Intro\n\nBody text.\n"
     let post = parse_post_file("hello-new-site", raw_post, assets)?
     assert post.title == "Hello, new site"
@@ -107,6 +123,8 @@ test "parse_post_file and parse_project_file parse yaml frontmatter" {
 
 test "render_rss_xml and render_search_index_json include posts and logs" {
     let d = Date { year: 2026u32, month: 10u8, day: 20u8 }
+    let long = ""
+    while long.len() < 5000u64 { long.push("word ") }
     let post = Post {
         id: "hello",
         title: "Hello & World",
@@ -121,7 +139,7 @@ test "render_rss_xml and render_search_index_json include posts and logs" {
         adventure_topics: [],
         archived: false,
         body: "Body words here.",
-        html: "<p>Body words here.</p>",
+        html: "<p>Body words here.</p>\n<p>${long}</p>\n<p>The very last sentence.</p>",
         headings: [],
     }
     let proj = Project {
@@ -156,7 +174,6 @@ test "render_rss_xml and render_search_index_json include posts and logs" {
         workshop_topics: [],
         adventure_topics: [],
         tags: [],
-        tag_cloud: [],
         project_titles: titles,
         build_year: 2027,
     }
@@ -170,6 +187,9 @@ test "render_rss_xml and render_search_index_json include posts and logs" {
 
     let idx = render_search_index_json(data)
     assert idx.contains("\"/posts/hello/\"")
+    assert idx.contains("The very last sentence.")
+    assert idx.contains("\"group\":\"Writing\"")
+    assert idx.contains("\"group\":\"Log\"")
     assert idx.contains("\"/projects/brain/\"")
     assert idx.contains("\"/log/2026-12-10-shipped/\"")
     assert idx.contains("\"/now/\"")

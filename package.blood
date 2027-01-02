@@ -29,5 +29,7 @@ Package {
         Dep { name: "html", source: .Blood, caps: [] }
         Dep { name: "syntax", source: .Blood, caps: [] }
         Dep { name: "yaml", source: .Blood, caps: [] }
+        Dep { name: "mermaid", source: .Blood, caps: [] }
+        Dep { name: "image", source: .Blood, caps: [] }
     ]
 }

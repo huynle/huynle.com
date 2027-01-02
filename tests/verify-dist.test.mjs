@@ -170,6 +170,23 @@ describe('scanHtml: parsed allowlist over whole built pages', () => {
     ).toEqual([]);
   });
 
+  const chart = (inner, svgAttrs = '') =>
+    page(`<figure class="flowchart"><svg class="flowchart__svg" role="img" aria-label="x" viewBox="0 0 9 9" width="9" height="9"${svgAttrs}>${inner}</svg></figure>`);
+
+  it('passes a generated flowchart', () => {
+    expect(rules(chart('<path class="fc-line" d="M0 0L1 1"/><rect class="fc-node" x="1" y="1" width="2" height="2" rx="8"/><text class="fc-text" x="1" y="1">A</text>'))).toEqual([]);
+  });
+
+  it.each([
+    ['foreignObject', chart('<foreignObject><p>x</p></foreignObject>')],
+    ['a link', chart('<a href="/x"><text>A</text></a>')],
+    ['an extra attribute', chart('<rect x="1" filter="url(#x)"/>')],
+    ['an id on the svg', chart('', ' id="x"')],
+    ['a lookalike figure', page('<figure class="photo"><svg class="flowchart__svg"></svg></figure>')],
+  ])('still flags a flowchart svg holding %s', (_name, html) => {
+    expect(rules(html)).toContain('forbidden-element');
+  });
+
   it.each([
     ['meta refresh in prose', page('<meta http-equiv="refresh" content="0;url=https://evil.example">'), 'meta-http-equiv'],
     ['meta refresh in head', page('', '<meta http-equiv="refresh" content="0;url=https://evil.example">'), 'meta-http-equiv'],

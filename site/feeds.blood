@@ -98,6 +98,7 @@ priv struct SearchDoc {
     url: str
     title: str
     section: str
+    group: str // the filter it falls under
     date: str
     summary: str
     tags: Vec<str>
@@ -112,6 +113,8 @@ priv fn push_search_doc(mut out: std.bytes.Bytes, first: bool, doc: SearchDoc) {
     push_json_str(mut out, doc.title)
     out.push_str(",\"section\":")
     push_json_str(mut out, doc.section)
+    out.push_str(",\"group\":")
+    push_json_str(mut out, doc.group)
     out.push_str(",\"date\":")
     push_json_str(mut out, doc.date)
     out.push_str(",\"summary\":")
@@ -125,6 +128,9 @@ priv fn push_search_doc(mut out: std.bytes.Bytes, first: bool, doc: SearchDoc) {
     push_json_str(mut out, doc.body)
     out.push_byte('}')
 }
+
+// The whole page as text, one line per block, so the browser can show the sentence that matched.
+priv fn search_body(markup: str) -> str { html_to_text(markup).replace("${FLOWCHART_TEXT_LABEL}\n", "") }
 
 pub fn render_search_index_json(data: SiteData) -> str {
     let out = std.bytes.Bytes.with_capacity(32768u64)
@@ -152,10 +158,11 @@ pub fn render_search_index_json(data: SiteData) -> str {
             url: "/posts/${p.id}/",
             title: p.title.clone(),
             section: post_search_section(p),
+            group: post_search_section(p),
             date: p.effective_date().display(),
             summary: p.summary.clone(),
             tags: all_tags,
-            body: extract_search_text(p.body, 600u64),
+            body: search_body(p.html),
         })
         first = false
     }
@@ -165,11 +172,12 @@ pub fn render_search_index_json(data: SiteData) -> str {
         push_search_doc(mut out, first, SearchDoc {
             url: "/projects/${proj.id}/",
             title: proj.title.clone(),
-            section: "Active Project",
+            section: "Project",
+            group: "Projects",
             date: proj.updated.display(),
             summary: proj.summary.clone(),
             tags: [proj.status.as_str()],
-            body: extract_search_text(proj.body, 400u64),
+            body: search_body(proj.html),
         })
         first = false
     }
@@ -181,10 +189,11 @@ pub fn render_search_index_json(data: SiteData) -> str {
             url: "/log/${log.id}/",
             title: log.title.clone(),
             section: "Log · ${ptitle}",
+            group: "Log",
             date: log.date.display(),
             summary: log.summary.clone(),
             tags: ["log", log.project.clone()],
-            body: extract_search_text(log.body, 400u64),
+            body: search_body(log.html),
         })
         first = false
     }
@@ -193,10 +202,11 @@ pub fn render_search_index_json(data: SiteData) -> str {
         url: "/now/",
         title: "Now",
         section: "Page",
+        group: "Pages",
         date: data.now.updated.display(),
         summary: "What I am focused on right now.",
         tags: ["now"],
-        body: extract_search_text(data.now.body, 400u64),
+        body: search_body(data.now.html),
     })
     first = false
 
@@ -204,6 +214,7 @@ pub fn render_search_index_json(data: SiteData) -> str {
         url: "/about/",
         title: "About Huy Le",
         section: "Page",
+        group: "Pages",
         date: "",
         summary: "About Huy Le — hardware, software, homelab, 3D printing, and photography.",
         tags: ["about"],

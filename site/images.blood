@@ -1,0 +1,279 @@
+namespace huynle_site
+
+/// A content image: its published URL and pixel size (0 when the size could not be read).
+pub struct Photo {
+    pub name: str
+    pub url: str
+    pub w: u64 = 0u64
+    pub h: u64 = 0u64
+}
+
+pub struct ImageSet {
+    pub photos: Map<str, Photo>
+    pub names: Map<str, str> // url -> file name
+}
+
+pub fn ImageSet.new() -> ImageSet {
+    ImageSet { photos: Map.new<str, Photo>(), names: Map.new<str, str>() }
+}
+
+pub fn ImageSet.add(mut s: ImageSet, name: str, url: str, w: u64, h: u64) {
+    s.names.insert(url.clone(), name.clone())
+    s.photos.insert(name.clone(), Photo { name: name.clone(), url: url.clone(), w, h })
+}
+
+/// The picture that stands for a post: in lists, in the photo grid and as its cover.
+pub struct PostImage {
+    pub name: str
+    pub url: str
+    pub w: u64
+    pub h: u64
+    pub alt: str = ""
+    pub caption: str = ""
+    pub thumb: str = "" // small 3:2 crop for lists
+    pub card: str = "" // larger 3:2 crop for the photo grid
+    pub mid: str = "" // uncropped copy for phones
+    pub mid_w: u64 = 0u64
+}
+
+pub struct PostPhotos {
+    pub html: str
+    pub image: Option<PostImage>
+    pub cover: bool
+}
+
+// Converted photos are stored as WebP or JPEG; PNG files are screenshots and drawings, which make poor covers.
+priv fn is_photo_name(name: str) -> bool {
+    name.ends_with(".webp") || name.ends_with(".jpg") || name.ends_with(".jpeg") || name.ends_with(".avif")
+}
+
+priv fn tag_attr(tag: str, name: str) -> str {
+    let attrs = parse_html_attrs(tag, 4u64, tag.len())
+    for i in 0..attrs.len() {
+        let (k, v, _b) = attrs[i]
+        if k == name { return html.decode_entities(v) }
+    }
+    ""
+}
+
+priv fn skip_space(s: str, from: u64) -> u64 {
+    let i = from
+    while i < s.len() {
+        if s.byte(i) <= 32u8 { i += 1u64 }
+        else if s[i..s.len()].starts_with("<br>") { i += 4u64 }
+        else { break }
+    }
+    i
+}
+
+priv fn trim_tail(mut out: str) {
+    while true {
+        let t = std.text.trim_end(out)
+        if t.ends_with("<br>") { t = t[0u64..(t.len() - 4u64)].clone() } else {
+            out = t
+            return
+        }
+        out = t
+    }
+}
+
+/// Older posts open with an empty line; drop it so the text starts right under the cover.
+pub fn trim_lead(markup: str) -> str {
+    let start = skip_space(markup, 0u64)
+    let rest = markup[start..markup.len()].clone()
+    if !rest.starts_with("<p>") { return rest }
+    let out = "<p>"
+    out.push(rest[skip_space(rest, 3u64)..rest.len()])
+    out
+}
+
+priv fn rfind_or(s: str, needle: str, fallback: i64) -> i64 {
+    let hit = std.text.rfind(s, needle) catch { NotFound => return fallback }
+    hit.to_i64()
+}
+
+priv fn push_photo(mut out: str, tag: str) {
+    let title = tag_attr(tag, "title")
+    out.push("<figure class=\"photo\">")
+    if title.is_empty() {
+        out.push(tag)
+    } else {
+        out.push(tag.replace(" title=\"${html.escape_attr(title)}\"", ""))
+        out.push("<figcaption>${html.escape_text(title)}</figcaption>")
+    }
+    out.push("</figure>")
+}
+
+/// Turns images that stand on their own line into figures. The Markdown title becomes the caption, and images on
+/// consecutive lines are shown side by side. Images inside a sentence, a link or a table stay where they are.
+pub fn layout_figures(markup: str) -> str {
+    let out = ""
+    let n = markup.len()
+    let at: u64 = 0u64
+    while at < n {
+        let hit = markup.find_from("<img ", at) ?? n
+        out.push(markup[at..hit])
+        if hit == n { break }
+        let tags: Vec<str> = []
+        let end = hit
+        while true {
+            let close = find_tag_end(markup, end)
+            if close == n { break }
+            tags.push(markup[end..(close + 1u64)].clone())
+            end = close + 1u64
+            let next = skip_space(markup, end)
+            if !markup[next..n].starts_with("<img ") { break }
+            end = next
+        }
+        if tags.is_empty() {
+            out.push(markup[hit..n])
+            break
+        }
+        let before = std.text.trim_end(out)
+        let own_line = before.ends_with("<p>") || before.ends_with("<li>") || before.ends_with("<br>")
+            || before.is_empty() || (before.len() < out.len() && out[before.len()..out.len()].contains("\n"))
+        let rest_at = skip_space(markup, end)
+        let rest = markup[rest_at..n].clone()
+        let line_ends = rest.is_empty() || rest.starts_with("</p>") || rest.starts_with("</li>") || rest.starts_with("<ul")
+            || rest.starts_with("<ol") || markup[end..rest_at].contains("\n")
+        let p_open = rfind_or(out, "<p>", -1)
+        let in_p = p_open > rfind_or(out, "</p>", -1)
+        let plain = if in_p {
+            // Only split a paragraph between whole elements.
+            let head = out[p_open.to_u64()..out.len()].clone().replace("<br>", "")
+            let opens = head.split("<").len() - head.split("</").len()
+            opens == head.split("</").len()
+        } else { true }
+        let bare_single = !in_p && tags.len() == 1u64 && tag_attr(tags[0], "title").is_empty()
+        if !own_line || !line_ends || !plain || bare_single {
+            out.push(markup[hit..end])
+            at = end
+            continue
+        }
+        trim_tail(mut out)
+        if in_p {
+            if out.ends_with("<p>") { out = out[0u64..(out.len() - 3u64)].clone() } else { out.push("</p>\n") }
+        }
+        if tags.len() > 1u64 { out.push("<div class=\"photo-row\">") }
+        for i in 0..tags.len() { push_photo(mut out, tags[i]) }
+        if tags.len() > 1u64 { out.push("</div>") }
+        at = rest_at
+        if in_p {
+            if rest.starts_with("</p>") { at = rest_at + 4u64 } else { out.push("\n<p>") }
+        }
+    }
+    out
+}
+
+priv fn count_of(s: str, needle: str) -> u64 { s.split(needle).len() - 1u64 }
+
+/// Picks the picture for a post and, when it suits, its cover. A picture that stands alone near the start (or is the
+/// only one) moves up to become the cover, so it is never shown twice in a row.
+pub fn choose_post_image(markup: str, images: ImageSet) -> PostPhotos {
+    let best_at: Option<u64> = .None
+    let best_name = ""
+    let total: u64 = 0u64
+    let at: u64 = 0u64
+    while at < markup.len() {
+        let hit = markup.find_from("<img ", at) ?? markup.len()
+        if hit == markup.len() { break }
+        let end = find_tag_end(markup, hit)
+        if end == markup.len() { break }
+        total += 1u64
+        let src = tag_attr(markup[hit..(end + 1u64)].clone(), "src")
+        if images.names.lookup(src) is .Some(name) {
+            if best_at is .None || (is_photo_name(name) && !is_photo_name(best_name)) {
+                best_at = .Some(hit)
+                best_name = name
+            }
+        }
+        at = end + 1u64
+    }
+    let .Some(img_at) = best_at else { return PostPhotos { html: markup.clone(), image: .None, cover: false } }
+    let .Some(photo) = images.photos.lookup(best_name) else {
+        return PostPhotos { html: markup.clone(), image: .None, cover: false }
+    }
+    let img_end = find_tag_end(markup, img_at) + 1u64
+    let tag = markup[img_at..img_end].clone()
+    let image = PostImage { name: photo.name.clone(), url: photo.url.clone(), w: photo.w, h: photo.h, alt: tag_attr(tag, "alt") }
+    let fits = is_photo_name(photo.name) && photo.w >= 600u64 && photo.w < photo.h * 3u64 && photo.h < photo.w * 2u64
+    if !fits { return PostPhotos { html: markup.clone(), image: .Some(image), cover: false } }
+
+    let open = "<figure class=\"photo\">"
+    let head = markup[0u64..img_at].clone()
+    let words = count_words(html_to_text(head))
+    let alone = head.ends_with(open) && !head.ends_with("<div class=\"photo-row\">${open}")
+        && count_of(head, "<li>") == count_of(head, "</li>") && count_of(head, "<blockquote>") == count_of(head, "</blockquote>")
+    if alone && (words < 60u64 || total == 1u64) {
+        let close = markup.find_from("</figure>", img_end) ?? img_end
+        let inner = markup[img_end..close].clone()
+        image.caption = html_to_text(inner)
+        let html_out = markup[0u64..(img_at - open.len())].clone()
+        html_out.push(markup[(close + 9u64)..markup.len()])
+        return PostPhotos { html: html_out, image: .Some(image), cover: true }
+    }
+    PostPhotos { html: markup.clone(), image: .Some(image), cover: words >= 60u64 }
+}
+
+/// A JPEG copy of the `cw` x `ch` middle of `src`, scaled to `w` x `h`.
+priv fn encode_copy(src: image.Image, cw: u64, ch: u64, w: u64, h: u64) -> Vec<u8> fails { image.Error } {
+    let sw = src.w.to_u64()
+    let x = (sw - cw) / 2u64
+    let y = (src.h.to_u64() - ch) / 2u64
+    let pixels: Vec<u8> = Vec.with_capacity<u8>(cw * ch * 4u64)
+    for row in y..(y + ch) {
+        let from = (row * sw + x) * 4u64
+        pixels.push_bytes(src.pixels.view_of()[from..(from + cw * 4u64)])
+    }
+    let middle = image.Image { w: cw.to_u32(), h: ch.to_u32(), pixels: move pixels }
+    let small = image.resample(middle, w.to_u32(), h.to_u32(), .Lanczos)?
+    image.jpeg_encode_420(image.flatten_rgba(small, 0xffffffu32)?, 78u32)?
+}
+
+/// A centred 3:2 crop, at most `width` wide and never enlarged.
+priv fn crop_copy(src: image.Image, width: u64) -> Vec<u8> fails { image.Error } {
+    let sw = src.w.to_u64()
+    let sh = src.h.to_u64()
+    let wide = sw * 2u64 > sh * 3u64
+    let cw = if wide { sh * 3u64 / 2u64 } else { sw }
+    let ch = if wide { sh } else { sw * 2u64 / 3u64 }
+    let w = if cw < width { cw } else { width }
+    encode_copy(src, cw, ch, w, std.num.max(w * 2u64 / 3u64, 1u64))?
+}
+
+pub const THUMB_WIDTH: u64 = 240u64
+pub const CARD_WIDTH: u64 = 720u64
+pub const MID_WIDTH: u64 = 800u64
+
+/// Publishes the smaller copies a post needs. A picture that cannot be decoded is simply shown at full size.
+priv fn add_copies(
+    mut site: web.build.Site,
+    mut img: PostImage,
+    bytes: [u8],
+    cover: bool,
+    card: bool,
+) fails { image.Error } {
+    let src = image.decode(bytes, image.Caps.default())?
+    let stem = img.name[0u64..(std.text.rfind(img.name, ".") ?? img.name.len())].clone()
+    img.thumb = site.add_asset_bytes("${stem}-thumb.jpg", crop_copy(src, THUMB_WIDTH)?)
+    if card { img.card = site.add_asset_bytes("${stem}-card.jpg", crop_copy(src, CARD_WIDTH)?) }
+    if cover && img.w > MID_WIDTH {
+        img.mid = site.add_asset_bytes("${stem}-mid.jpg", encode_copy(src, img.w, img.h, MID_WIDTH, img.h * MID_WIDTH / img.w)?)
+        img.mid_w = MID_WIDTH
+    }
+}
+
+pub fn add_post_copies(
+    mut site: web.build.Site,
+    mut posts: Vec<Post>,
+    root_dir: str,
+) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    for i in 0..posts.len() {
+        let .Some(img) = posts[i].image.clone() else { continue }
+        let bytes = std.sys.Fs.read(std.path.join(root_dir, "src/assets/brain/${img.name}"))?
+        try { add_copies(mut site, mut img, bytes, posts[i].cover, is_adventure(posts[i]))? } catch {
+            _ => std.sys.Stdio.eprintln("note: no smaller copies of ${img.name}; using the full picture")
+        }
+        posts[i].image = .Some(img)
+    }
+}

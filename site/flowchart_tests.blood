@@ -1,0 +1,71 @@
+namespace huynle_site
+
+priv fn no_images() -> ImageSet { ImageSet.new() }
+
+test "flowchart fence draws branches with decisions, in theme classes only" {
+    let src = "```mermaid\nflowchart TD\n  A[Entry] --> B{Public?}\n  B -->|yes| C[Page]\n  B -->|no| D[Stays private]\n```\n"
+    let out = render_markdown(src, no_images()).html
+    assert out.contains("<figure class=\"flowchart\">")
+    assert out.contains("<polygon class=\"fc-decision\"")
+    assert out.contains(">yes</text>")
+    assert out.contains(">Stays private</text>")
+    assert !out.contains("<pre")
+    assert !out.contains("style=")
+    assert !out.contains("fill=\"#")
+    assert !out.contains("stroke=\"#")
+}
+
+test "flowchart has a text alternative with every branch" {
+    let src = "```flowchart\nA[Entry] --> B{Public?}\nB -->|yes| C[Page]\nB -->|no| D[Stays private]\n```\n"
+    let out = render_markdown(src, no_images()).html
+    assert out.contains("<details class=\"flowchart__text\">")
+    assert out.contains("<strong>Entry</strong> → Public?")
+    assert out.contains("<strong>Public?</strong> yes → Page; no → Stays private")
+    assert out.contains("role=\"img\"")
+}
+
+test "flowchart escapes all author text" {
+    let src = "```mermaid\n---\ntitle: a <b>x</b> & \"q\"\n---\nflowchart TD\n  A[\"<script>alert(1)</script>\"] -->|\"<img src=x onerror=y>\"| B[\"#quot; onload=#quot;z\"]\n```\n"
+    let out = render_markdown(src, no_images()).html
+    assert out.contains("<figure class=\"flowchart\">")
+    assert !out.contains("<script")
+    assert !out.contains("<img")
+    assert !out.contains("<b>x</b>")
+}
+
+test "flowchart ignores author colours, links and click handlers" {
+    let src = "```mermaid\nflowchart TD\n  A[One] --> B[Two]\n  style A fill:#ff0000,stroke:#00ff00\n  click A \"javascript:alert(1)\"\n```\n"
+    let out = render_markdown(src, no_images()).html
+    assert !out.contains("javascript:")
+    assert !out.contains("ff0000")
+    assert !out.contains("href")
+}
+
+test "unsupported diagrams fall back to an ordinary code block" {
+    for src in [
+        "```mermaid\nsequenceDiagram\n  A->>B: hi\n```\n",
+        "```mermaid\nflowchart TD\n  A[One --> B\n```\n",
+        "```flowchart\n\n```\n",
+    ] {
+        let out = render_markdown(src, no_images()).html
+        assert out.contains("<pre class=\"astro-code dracula\"")
+        assert !out.contains("<svg")
+    }
+}
+
+test "author svg is still stripped next to a flowchart" {
+    let src = "<svg onload=\"alert(1)\"><path d=\"M0 0\"/></svg>\n\n```mermaid\nflowchart TD\n  A --> B\n```\n\nBLOODFLOWCHART0END\n"
+    let out = render_markdown(src, no_images()).html
+    assert !out.contains("onload")
+    assert out.contains("<figure class=\"flowchart\">")
+    assert out.contains("BLOODFLOWCHART0END")
+}
+
+test "a wide flowchart also gets a narrow drawing for phones" {
+    let wide = "```mermaid\nflowchart LR\n  A[A first step here] --> B[A second step here] --> C[A third step here] --> D[A fourth step]\n```\n"
+    let out = render_markdown(wide, no_images()).html
+    assert out.contains("flowchart__svg--wide")
+    assert out.contains("flowchart__svg--narrow")
+    let small = render_markdown("```mermaid\nflowchart TD\n  A --> B\n```\n", no_images()).html
+    assert !small.contains("flowchart__svg--narrow")
+}
