@@ -337,6 +337,24 @@
       fly();
     }
 
+    // Step diagrams draw themselves once, when they scroll into view
+    const flows = document.querySelectorAll('.flow');
+    if (flows.length && 'IntersectionObserver' in window && !calm.matches) {
+      const seen = new IntersectionObserver(
+        (entries) =>
+          entries.forEach((e) => {
+            if (!e.isIntersecting) return;
+            e.target.classList.add('is-drawn');
+            seen.unobserve(e.target);
+          }),
+        { threshold: 0.35 },
+      );
+      flows.forEach((flow) => {
+        flow.classList.add('will-draw');
+        seen.observe(flow);
+      });
+    }
+
     // List rows: a faint light follows the mouse
     document.addEventListener(
       'pointermove',

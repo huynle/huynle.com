@@ -71,7 +71,7 @@ priv fn add_home_page(mut site: web.build.Site, data: SiteData, css_url: str) {
                 draw_section_label(SectionLabel { n: "02", label: "Active Projects", id: "active-projects-title", href: "/projects/", link_label: "All projects" }, mut v)
                 v.div(class: "section__body") { v =>
                     v.p(class: "section__sub mono muted") { v => v.text("Showing current active projects & topic notebooks") }
-                    draw_project_list(data.projects, featured_idx, mut v)
+                    draw_project_list(data.projects, featured_idx, data.logs, mut v)
                     v.div(class: "topic-bar", label: "Project and workshop topics") { v =>
                         for i in 0..data.project_topics.len() {
                             let t = data.project_topics[i]
@@ -607,7 +607,7 @@ priv fn add_projects_pages(mut site: web.build.Site, data: SiteData, css_url: st
                 v.attr("aria-labelledby", "project-index")
                 draw_section_label(SectionLabel { n: "01", label: "Active & tracked", id: "project-index" }, mut v)
                 v.div(class: "section__body") { v =>
-                    draw_project_list(data.projects, all_proj_idx, mut v)
+                    draw_project_list(data.projects, all_proj_idx, data.logs, mut v)
                 }
             }
             for ti in 0..data.project_topics.len() {

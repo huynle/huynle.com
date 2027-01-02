@@ -9,6 +9,17 @@ test "parse_date and date formatters" {
     assert d.rfc822() == "Tue, 20 Oct 2026 00:00:00 GMT"
 }
 
+test "day_number counts days across months and leap years" {
+    assert (Date { year: 1970u32, month: 1u8, day: 1u8 }).day_number() == 0u64
+    assert (Date { year: 2024u32, month: 3u8, day: 1u8 }).day_number() == 19783u64
+    assert (Date { year: 2027u32, month: 1u8, day: 2u8 }).day_number() == 20820u64
+}
+
+test "flow fences become an escaped step list" {
+    let out = render_markdown("```flow\nBrain | notes & <b>plans</b>\nSite\n```\n", Map.new<str, str>()).html
+    assert out.contains("<ol class=\"flow\"><li><strong>Brain</strong> <span>notes &amp; &lt;b&gt;plans&lt;/b&gt;</span></li><li><strong>Site</strong></li></ol>")
+}
+
 test "slugify_topic normalizes punctuation and whitespace" {
     assert slugify_topic("3D Printers") == "3d-printers"
     assert slugify_topic("K40 Laser") == "k40-laser"

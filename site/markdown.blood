@@ -389,6 +389,27 @@ priv fn highlight_yaml_line(mut out: std.bytes.Bytes, line: str, mut block_scala
     }
 }
 
+// ```flow: one step per line, `Name | short note`. Becomes an ordered list styled as a step diagram.
+priv fn push_flow(mut out: std.bytes.Bytes, code: str) {
+    out.push_str("<ol class=\"flow\">")
+    let lines = code.lines()
+    for i in 0..lines.len() {
+        let line = lines[i].trim()
+        if line.is_empty() { continue }
+        let bar = line.find("|") ?? line.len()
+        out.push_str("<li><strong>")
+        out.push_str(html.escape_text(line[0u64..bar].trim()))
+        out.push_str("</strong>")
+        if bar < line.len() {
+            out.push_str(" <span>")
+            out.push_str(html.escape_text(line[(bar + 1u64)..line.len()].trim()))
+            out.push_str("</span>")
+        }
+        out.push_str("</li>")
+    }
+    out.push_str("</ol>")
+}
+
 priv fn highlight_code_blocks(markup: str) -> str {
     let out = std.bytes.Bytes.with_capacity(markup.len() + 256u64)
     let at: u64 = 0u64
@@ -412,6 +433,11 @@ priv fn highlight_code_blocks(markup: str) -> str {
         }
         let code_raw = html.decode_entities(markup[(start + 1u64)..end].clone())
         let code = if code_raw.ends_with("\n") { code_raw[0u64..(code_raw.len() - 1u64)].clone() } else { code_raw }
+        if lang == "flow" {
+            push_flow(mut out, code)
+            at = end + 13u64
+            continue
+        }
         let escaped_lang = html.escape_attr(lang)
         out.push_str("<pre class=\"astro-code dracula\" tabindex=\"0\" data-language=\"")
         out.push_str(escaped_lang)
@@ -567,6 +593,7 @@ priv fn is_allowed_class_token(tag: str, tok: str) -> bool {
     if tag == "section" { return tok == "footnotes" }
     if tag == "h2" { return tok == "sr-only" }
     if tag == "ul" { return tok == "contains-task-list" }
+    if tag == "ol" { return tok == "flow" }
     if tag == "li" { return tok == "task-list-item" }
     if tag == "a" { return tok == "data-footnote-backref" }
     false

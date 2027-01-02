@@ -442,7 +442,51 @@ pub fn draw_post_list(
     }
 }
 
-pub fn draw_project_list(projects: [Project], indices: [u64], mut v: web.View<()>) {
+pub const ACTIVITY_DAYS: u64 = 90u64
+
+// A small line for the last 90 days: a dot per log entry, a ring for the card's own last update.
+// The window ends at the newest date on the site, so the same content always builds the same page.
+priv fn draw_activity(p: Project, logs: [LogEntry], last_day: u64, mut v: web.View<()>) {
+    let days: Vec<u64> = []
+    for i in 0..logs.len() {
+        if logs[i].project != p.id { continue }
+        let n = logs[i].date.day_number()
+        if n <= last_day && last_day - n <= ACTIVITY_DAYS { days.push(n) }
+    }
+    let noun = if days.len() == 1u64 { "update" } else { "updates" }
+    v.el("svg", class: "activity") { v =>
+        v.attr("viewBox", "0 0 196 12")
+        v.attr("role", "img")
+        v.attr("aria-label", "${days.len()} ${noun} in the last ${ACTIVITY_DAYS} days")
+        v.el("path", class: "activity__line") { v => v.attr("d", "M4 6H192") }
+        let edited = p.updated.day_number()
+        if edited <= last_day && last_day - edited <= ACTIVITY_DAYS {
+            v.el("circle", class: "activity__edit") { v =>
+                v.attr("cx", "${8u64 + (ACTIVITY_DAYS - (last_day - edited)) * 2u64}")
+                v.attr("cy", "6")
+                v.attr("r", "4")
+            }
+        }
+        for i in 0..days.len() {
+            v.el("circle", class: "activity__log") { v =>
+                v.attr("cx", "${8u64 + (ACTIVITY_DAYS - (last_day - days[i])) * 2u64}")
+                v.attr("cy", "6")
+                v.attr("r", "2.5")
+            }
+        }
+    }
+}
+
+pub fn draw_project_list(projects: [Project], indices: [u64], logs: [LogEntry], mut v: web.View<()>) {
+    let last_day: u64 = 0u64
+    for i in 0..projects.len() {
+        let n = projects[i].updated.day_number()
+        if n > last_day { last_day = n }
+    }
+    for i in 0..logs.len() {
+        let n = logs[i].date.day_number()
+        if n > last_day { last_day = n }
+    }
     v.el("ol", class: "index-list project-list") { v =>
         for i in 0..indices.len() {
             let p = projects[indices[i]]
@@ -459,6 +503,7 @@ pub fn draw_project_list(projects: [Project], indices: [u64], mut v: web.View<()
                 v.div(class: "project__meta mono") { v =>
                     draw_status(p.status, mut v)
                     v.span(class: "muted") { v => draw_formatted_date(p.updated, mut v) }
+                    draw_activity(p, logs, last_day, mut v)
                 }
             }
         }
