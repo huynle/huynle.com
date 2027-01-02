@@ -41,7 +41,7 @@ jobs:
             trap 'rm -rf "$tmp"' EXIT
             curl -fsSL "https://github.com/anomalyco/blood/releases/download/v${ver}/${archive}" -o "${tmp}/${archive}"
             echo "${sha}  ${tmp}/${archive}" | sha256sum -c -
-            mkdir -p "${tmp}/install"
+            mkdir -p "${tmp}/install" "$(dirname "${dir}")"
             tar -xzf "${tmp}/${archive}" -C "${tmp}/install"
             rm -rf "${dir}"
             mv "${tmp}/install" "${dir}"
