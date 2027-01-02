@@ -347,7 +347,7 @@
             e.target.classList.add('is-drawn');
             seen.unobserve(e.target);
           }),
-        { threshold: 0.35 },
+        { threshold: 0.1 },
       );
       flows.forEach((flow) => {
         flow.classList.add('will-draw');

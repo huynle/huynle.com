@@ -1373,6 +1373,14 @@ a:hover {
 }
 
 /* Project activity: last 90 days */
+.project {
+  align-content: start;
+}
+
+.project__meta {
+  align-items: center;
+}
+
 .activity {
   width: 196px;
   max-width: 100%;
