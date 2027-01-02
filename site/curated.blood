@@ -1,0 +1,44 @@
+namespace huynle_site
+
+// Two lists kept by hand. Edit them here; posts do not change.
+
+/// Tags that mean the same thing: (as written in a post, as shown on the site). An entry that retires a tag page also
+/// needs a redirect in nginx.conf (tests/tag-aliases.test.ts checks that).
+pub const TAG_ALIASES: [(str, str); 3] = [
+    ("3dprinter", "3d-printing"),
+    ("mods", "modification"),
+    ("psu", "power supply"),
+]
+
+pub struct StartPick {
+    pub post: str
+    pub kind: str
+}
+
+/// "Start here" on the home page: the first four of these posts that are published.
+pub fn start_picks() -> Vec<StartPick> {
+    [
+        StartPick { post: "how-my-agents-share-a-memory", kind: "Software" },
+        StartPick { post: "phone-video-to-printable-part", kind: "In progress" },
+        StartPick { post: "wiki/63w8ev65", kind: "On the bench" },
+        StartPick { post: "traveling/zion-conquered", kind: "Outdoors" },
+        StartPick { post: "projs/3d-printers/klipper/klipper-setup", kind: "Workshop" },
+        StartPick { post: "wiki/r-60vlyxpa", kind: "How-to" },
+    ]
+}
+
+pub const START_LIMIT: u64 = 4u64
+
+pub fn canonical_tags(raw: [str]) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in 0..raw.len() {
+        let name = raw[i].clone()
+        let slug = slugify_topic(name)
+        for a in 0..TAG_ALIASES.len() {
+            let (from, to) = TAG_ALIASES[a]
+            if slug == slugify_topic(from) { name = to.clone() }
+        }
+        if !out.contains(name) { out.push(name) }
+    }
+    out
+}

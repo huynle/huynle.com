@@ -70,6 +70,23 @@ export function scanText(text, { draftSlugs: slugs = [] } = {}) {
 const FORBIDDEN_ANYWHERE = new Set(['base', 'form', 'iframe', 'frame', 'frameset', 'object', 'embed', 'applet', 'portal']);
 /** Allowed in the layout (header icons) but never inside content (`.prose`). */
 const FORBIDDEN_IN_PROSE = new Set(['svg', 'math', 'script', 'meta', 'link', 'template', 'noscript']);
+/** The flowcharts drawn by site/flowchart.blood: these shapes and attributes, nothing else. */
+const FLOWCHART_PARTS = new Set(['rect', 'polygon', 'path', 'text']);
+const FLOWCHART_ATTRS = new Set([
+  'className', 'role', 'ariaLabel', 'aria-label', 'viewBox', 'width', 'height', 'x', 'y', 'rx', 'points', 'd',
+]);
+function isFlowchartSvg(svg, parent) {
+  if (parent?.tagName !== 'figure' || !(parent.properties?.className ?? []).includes('flowchart')) return false;
+  const plain = (node) => Object.keys(node.properties ?? {}).every((k) => FLOWCHART_ATTRS.has(k));
+  return (
+    plain(svg) &&
+    (svg.children ?? []).every(
+      (c) =>
+        c.type === 'text' ||
+        (c.type === 'element' && FLOWCHART_PARTS.has(c.tagName) && plain(c) && (c.children ?? []).every((t) => t.type === 'text')),
+    )
+  );
+}
 const URL_PROPS = ['href', 'src', 'action', 'formAction', 'data', 'poster', 'cite', 'background', 'longDesc', 'ping', 'xLinkHref', 'srcSet'];
 const SAFE_DATA_IMAGE = /^data:image\/(?:png|jpe?g|gif|webp|avif)[;,]/;
 
@@ -89,14 +106,15 @@ const short = (node) => {
  * - nowhere: base, form, iframe, frame(set), object, embed, applet, portal; `<style>` elements; `<meta http-equiv>`;
  *   `on*` or `style` attributes; javascript:/vbscript:/data: URLs (except data:image/raster in img src);
  *   leftover Brain `attachment:` URLs; inline scripts; scripts not loaded from this origin;
- * - meta/link only inside `<head>`; svg/math/script/meta/link/template/noscript never inside `.prose` content.
+ * - meta/link only inside `<head>`; svg/math/script/meta/link/template/noscript never inside `.prose` content
+ *   (except the SVG of a generated flowchart, which may hold only plain shapes and text).
  * @param {string} html
  * @returns {{ rule: string, match: string }[]}
  */
 export function scanHtml(html) {
   const findings = [];
   const add = (rule, node) => findings.push({ rule, match: short(node) });
-  const walk = (node, inHead, inProse) => {
+  const walk = (node, inHead, inProse, parent) => {
     if (node.type === 'element') {
       const tag = node.tagName.toLowerCase();
       const props = node.properties ?? {};
@@ -106,7 +124,7 @@ export function scanHtml(html) {
       if (tag === 'style') add('inline-style', node);
       if (tag === 'meta' && ('httpEquiv' in props || 'http-equiv' in props)) add('meta-http-equiv', node);
       if ((tag === 'meta' || tag === 'link') && !inHead) add('forbidden-element', node);
-      if (inProse && FORBIDDEN_IN_PROSE.has(tag)) add('forbidden-element', node);
+      if (inProse && FORBIDDEN_IN_PROSE.has(tag) && !(tag === 'svg' && isFlowchartSvg(node, parent))) add('forbidden-element', node);
       if (tag === 'script') {
         const body = (node.children ?? []).map((c) => c.value ?? '').join('').trim();
         const src = typeof props.src === 'string' ? props.src : '';
@@ -128,7 +146,7 @@ export function scanHtml(html) {
       }
       if (classes.includes('prose')) inProse = true;
     }
-    for (const child of node.children ?? []) walk(child, inHead && node.tagName !== 'body', inProse);
+    for (const child of node.children ?? []) walk(child, inHead && node.tagName !== 'body', inProse, node);
   };
   walk(htmlToHast(html), false, false);
   return findings;

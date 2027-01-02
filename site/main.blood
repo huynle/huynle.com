@@ -4,7 +4,7 @@ pub fn build_site(
     root_dir: str,
     out_dir: str,
     build_year: i32,
-) -> web.build.Report needs { std.sys.Fs } fails { std.sys.IoError, ContentError } {
+) -> web.build.Report needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, ContentError } {
     let site = web.build.Site.new(out_dir)
     site.clean = true
     site.origin = SITE_ORIGIN
@@ -18,8 +18,9 @@ pub fn build_site(
     let global_css = std.path.join(root_dir, "src/styles/global.css")
     let css_url = site.add_css_bundle("site.css", [fonts_css, global_css])?
 
-    let brain_assets = register_brain_assets(mut site, root_dir)?
-    let data = load_site_data(root_dir, brain_assets, build_year)?
+    let images = register_brain_assets(mut site, root_dir)?
+    let data = load_site_data(root_dir, images, build_year)?
+    add_post_copies(mut site, mut data.posts, root_dir)?
 
     register_all_pages(mut site, data, css_url)
     site.add_raw("rss.xml", render_rss_xml(data))

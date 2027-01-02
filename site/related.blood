@@ -1,0 +1,69 @@
+namespace huynle_site
+
+pub const RELATED_LIMIT: u64 = 3u64
+
+priv fn shared_count(a: [str], b: [str]) -> u64 {
+    let n: u64 = 0u64
+    for i in 0..a.len() {
+        for j in 0..b.len() {
+            if slugify_topic(a[i]) == slugify_topic(b[j]) { n += 1u64; break }
+        }
+    }
+    n
+}
+
+/// How strongly two posts belong together; 0 means no shared tag or topic. A tag says more than a broad topic.
+pub fn relation_score(a: Post, b: Post) -> u64 {
+    3u64 * shared_count(a.tags, b.tags)
+        + 2u64 * (shared_count(a.project_topics, b.project_topics)
+            + shared_count(a.workshop_topics, b.workshop_topics)
+            + shared_count(a.adventure_topics, b.adventure_topics))
+}
+
+// Posts filed in the same folder (all the Voron 0.1 pages) come first among equals.
+priv fn shared_folders(a: str, b: str) -> u64 {
+    let pa = a.split("/")
+    let pb = b.split("/")
+    let n: u64 = 0u64
+    while n < pa.len() && n < pb.len() && pa[n] == pb[n] { n += 1u64 }
+    n
+}
+
+priv fn days_apart(a: Date, b: Date) -> u64 {
+    let x = a.day_number()
+    let y = b.day_number()
+    if x > y { x - y } else { y - x }
+}
+
+/// Up to three posts to read after `target`. Archived posts, near-empty pages and the older/newer neighbours shown
+/// below the article are left out. Empty when nothing relates.
+pub fn related_posts(posts: [Post], target: u64, adj: AdjacentPosts) -> Vec<u64> {
+    let me = posts[target]
+    let found: Vec<(u64, u64)> = []
+    for i in 0..posts.len() {
+        if i == target || posts[i].archived || posts[i].draft { continue }
+        if posts[i].words < 20u64 && posts[i].image is .None { continue }
+        if adj.prev is .Some(p) { if p == i { continue } }
+        if adj.next is .Some(p) { if p == i { continue } }
+        let score = relation_score(me, posts[i])
+        if score > 0u64 { found.push((score * 10u64 + shared_folders(me.id, posts[i].id), i)) }
+    }
+    found.sort_by { a, b =>
+        let (sa, ia) = a
+        let (sb, ib) = b
+        let da = days_apart(me.date, posts[ia].date)
+        let db = days_apart(me.date, posts[ib].date)
+        if sa > sb { .Less }
+        else if sa < sb { .Greater }
+        else if da < db { .Less }
+        else if da > db { .Greater }
+        else { cmp_str_asc(posts[ia].id, posts[ib].id) }
+    }
+    let out: Vec<u64> = []
+    for i in 0..found.len() {
+        if out.len() >= RELATED_LIMIT { break }
+        let (_s, pi) = found[i]
+        out.push(pi)
+    }
+    out
+}

@@ -1,0 +1,54 @@
+namespace huynle_site
+
+priv fn is_block_tag(tag: str) -> bool {
+    tag == "p" || tag == "br" || tag == "hr" || tag == "li" || tag == "ul" || tag == "ol" || tag == "dl" || tag == "dt"
+        || tag == "dd" || tag == "h1" || tag == "h2" || tag == "h3" || tag == "h4" || tag == "h5" || tag == "h6"
+        || tag == "blockquote" || tag == "pre" || tag == "table" || tag == "tr" || tag == "div" || tag == "section"
+        || tag == "figure" || tag == "figcaption" || tag == "details" || tag == "summary"
+}
+
+/// The readable text of rendered HTML: one line per block, drawings skipped (their text alternative is kept).
+pub fn html_to_text(markup: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(markup.len())
+    let n = markup.len()
+    let at: u64 = 0u64
+    while at < n {
+        let lt = markup.find_from("<", at) ?? n
+        if lt > at { out.push_str(markup[at..lt]) }
+        if lt == n { break }
+        if markup[lt..n].starts_with("<svg") {
+            let close = markup.find_from("</svg>", lt) ?? n
+            at = if close < n { close + 6u64 } else { n }
+            continue
+        }
+        let gt = markup.find_from(">", lt) ?? n
+        if gt == n { break }
+        let start = if markup.byte(lt + 1u64) == '/' { lt + 2u64 } else { lt + 1u64 }
+        let end = start
+        while end < gt && markup.byte(end) > 32u8 && markup.byte(end) != '/' { end += 1u64 }
+        let tag = markup[start..end].clone()
+        if is_block_tag(tag) { out.push_byte('\n') } else if tag == "td" || tag == "th" { out.push_byte(' ') }
+        at = gt + 1u64
+    }
+    let text = html.decode_entities(std.text.from_utf8_lossy(out.view_of()))
+    let lines: Vec<str> = []
+    for raw in text.split("\n") {
+        let words: Vec<str> = []
+        for w in raw.replace("\t", " ").replace("\r", " ").split(" ") {
+            if !w.is_empty() { words.push(w.clone()) }
+        }
+        if !words.is_empty() { lines.push(std.text.join(words, " ")) }
+    }
+    std.text.join(lines, "\n")
+}
+
+pub fn count_words(text: str) -> u64 {
+    let words: u64 = 0u64
+    let in_word = false
+    for i in 0..text.len() {
+        let space = text.byte(i) <= 32u8
+        if !space && !in_word { words += 1u64 }
+        in_word = !space
+    }
+    words
+}

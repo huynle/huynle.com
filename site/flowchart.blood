@@ -1,0 +1,252 @@
+namespace huynle_site
+
+// Flowcharts written as text. A ```mermaid (or ```flowchart) fence is parsed and laid out by the first-party `mermaid`
+// package; the SVG is written here, so it only ever holds the elements and theme classes below and escaped text.
+// Anything that is not a flowchart we can draw stays a normal code block.
+
+/// The reading column of a 390 px phone. A wider drawing gets a second, narrower one for phones.
+priv const PHONE_WIDTH: f32 = 340.0
+
+pub const FLOWCHART_TEXT_LABEL: str = "Read as text"
+
+priv const FLOWCHART_LIMITS: mermaid.Limits = mermaid.Limits {
+    max_input_bytes: 8192u64,
+    max_nodes: 40u32,
+    max_edges: 80u32,
+    max_subgraphs: 8u32,
+    max_depth: 2u32,
+}
+
+priv fn flowchart_source(lang: str, code: str) -> str {
+    let body = code.trim()
+    if lang == "mermaid" || body.starts_with("flowchart") || body.starts_with("graph ") || body.starts_with("---") {
+        return body
+    }
+    "flowchart TD\n${body}"
+}
+
+priv fn flowchart_style(phone: bool) -> mermaid.Style {
+    let s = mermaid.Style.light()
+    s.font_pt = 14.0
+    s.edge_font_pt = 13.0
+    s.padding = 4.0
+    s.stroke_width = 1.5
+    s.auto_turn = false
+    s.limits = FLOWCHART_LIMITS
+    if phone {
+        s.max_width = PHONE_WIDTH
+        s.wrap_width = 104.0
+        s.node_spacing = 14.0
+        s.rank_spacing = 42.0
+        s.node_pad_x = 9.0
+        s.node_pad_y = 8.0
+    } else {
+        s.max_width = 760.0
+        s.wrap_width = 170.0
+        s.node_spacing = 32.0
+        s.rank_spacing = 52.0
+        s.node_pad_x = 15.0
+        s.node_pad_y = 11.0
+    }
+    s
+}
+
+priv fn push_num(mut out: std.bytes.Bytes, x: f32) {
+    let s = ""
+    std.text.push_f64_trimmed(mut s, x.to_f64(), 1u8)
+    out.push_str(s)
+}
+
+priv fn push_attr_num(mut out: std.bytes.Bytes, name: str, x: f32) {
+    out.push_byte(' ')
+    out.push_str(name)
+    out.push_str("=\"")
+    push_num(mut out, x)
+    out.push_byte('"')
+}
+
+priv fn push_pt(mut out: std.bytes.Bytes, p: mermaid.Pt) {
+    push_num(mut out, p.x)
+    out.push_byte(' ')
+    push_num(mut out, p.y)
+}
+
+priv fn push_rect(mut out: std.bytes.Bytes, cls: str, r: mermaid.Rect, radius: f32) {
+    out.push_str("<rect class=\"${cls}\"")
+    push_attr_num(mut out, "x", r.x)
+    push_attr_num(mut out, "y", r.y)
+    push_attr_num(mut out, "width", r.w)
+    push_attr_num(mut out, "height", r.h)
+    push_attr_num(mut out, "rx", radius)
+    out.push_str("/>")
+}
+
+priv fn push_node(mut out: std.bytes.Bytes, n: mermaid.LayoutNode) {
+    let r = n.rect
+    match n.shape {
+        .Diamond => {
+            let c = r.center()
+            out.push_str("<polygon class=\"fc-decision\" points=\"")
+            push_pt(mut out, mermaid.Pt.new(c.x, r.y))
+            out.push_byte(' ')
+            push_pt(mut out, mermaid.Pt.new(r.right(), c.y))
+            out.push_byte(' ')
+            push_pt(mut out, mermaid.Pt.new(c.x, r.bottom()))
+            out.push_byte(' ')
+            push_pt(mut out, mermaid.Pt.new(r.x, c.y))
+            out.push_str("\"/>")
+        }
+        .Stadium | .Circle | .DoubleCircle => push_rect(mut out, "fc-end", r, r.h * 0.5),
+        _ => push_rect(mut out, "fc-node", r, 8.0),
+    }
+}
+
+// All solid, dotted or thick pieces of the edges as one path.
+priv fn push_edges(mut out: std.bytes.Bytes, scene: mermaid.Scene, cls: str, dotted: bool, thick: bool) {
+    let d = std.bytes.Bytes.with_capacity(1024u64)
+    for i in 0..scene.strokes.len() {
+        let s = scene.strokes[i]
+        if s.layer != 1u8 || (s.dash_period > 0.0) != dotted || (s.width > 2.0) != thick { continue }
+        match s.kind {
+            .Line => {
+                d.push_byte('M')
+                push_pt(mut d, s.p0)
+                d.push_byte('L')
+                push_pt(mut d, s.p1)
+            }
+            .QuadBezier => {
+                d.push_byte('M')
+                push_pt(mut d, s.p0)
+                d.push_byte('Q')
+                push_pt(mut d, s.ctrl)
+                d.push_byte(' ')
+                push_pt(mut d, s.p1)
+            }
+            .Arc => (),
+        }
+    }
+    if d.len() == 0u64 { return }
+    out.push_str("<path class=\"${cls}\" d=\"")
+    out.push_bytes(d.view_of())
+    out.push_str("\"/>")
+}
+
+priv fn push_arrowheads(mut out: std.bytes.Bytes, scene: mermaid.Scene) {
+    for i in 0..scene.fills.len() {
+        if scene.fills[i] is .Tris { from, len, layer, .. } {
+            if layer != 1u8 { continue }
+            out.push_str("<path class=\"fc-arrow\" d=\"")
+            for t in from..(from + len) {
+                let tri = scene.tris[t.to_u64()]
+                out.push_byte('M')
+                push_pt(mut out, tri.a)
+                out.push_byte('L')
+                push_pt(mut out, tri.b)
+                out.push_byte('L')
+                push_pt(mut out, tri.c)
+                out.push_byte('Z')
+            }
+            out.push_str("\"/>")
+        }
+    }
+}
+
+priv fn push_svg(mut out: std.bytes.Bytes, scene: mermaid.Scene, label: str, variant: str) {
+    out.push_str("<svg class=\"flowchart__svg${variant}\" role=\"img\" aria-label=\"")
+    html.escape_attr_into(label, mut out)
+    out.push_str("\" viewBox=\"0 0 ")
+    push_num(mut out, scene.width)
+    out.push_byte(' ')
+    push_num(mut out, scene.height)
+    out.push_byte('"')
+    push_attr_num(mut out, "width", scene.width)
+    push_attr_num(mut out, "height", scene.height)
+    out.push_byte('>')
+    for i in 0..scene.subgraphs.len() { push_rect(mut out, "fc-group", scene.subgraphs[i].rect, 10.0) }
+    push_edges(mut out, scene, "fc-line", false, false)
+    push_edges(mut out, scene, "fc-line fc-line--dotted", true, false)
+    push_edges(mut out, scene, "fc-line fc-line--thick", false, true)
+    push_arrowheads(mut out, scene)
+    for i in 0..scene.nodes.len() { push_node(mut out, scene.nodes[i]) }
+    for i in 0..scene.labels.len() {
+        let l = scene.labels[i]
+        out.push_str(if l.is_edge_label { "<text class=\"fc-label\"" } else { "<text class=\"fc-text\"" })
+        push_attr_num(mut out, "x", l.x + l.w * 0.5)
+        push_attr_num(mut out, "y", l.y + l.h * 0.5)
+        out.push_byte('>')
+        html.escape_text_into(l.text, mut out)
+        out.push_str("</text>")
+    }
+    out.push_str("</svg>")
+}
+
+priv fn one_line(s: str) -> str { s.replace("\n", " ") }
+
+// The same chart in words: each step, then where it leads.
+priv fn push_chart_text(mut out: std.bytes.Bytes, chart: mermaid.Flowchart) {
+    out.push_str("<details class=\"flowchart__text\"><summary>${FLOWCHART_TEXT_LABEL}</summary><ol>")
+    for i in 0..chart.nodes.len() {
+        let node = chart.nodes.at_view(mermaid.NodeId.of(i))
+        let first = true
+        for j in 0..chart.edges.len() {
+            let e = chart.edges.at_view(mermaid.EdgeId.of(j))
+            if e.from.index() != i { continue }
+            if first {
+                out.push_str("<li><strong>")
+                html.escape_text_into(one_line(node.label), mut out)
+                out.push_str("</strong>")
+            } else {
+                out.push_byte(';')
+            }
+            first = false
+            if e.label is .Some(label) {
+                out.push_byte(' ')
+                html.escape_text_into(one_line(label.clone()), mut out)
+            }
+            out.push_str(" → ")
+            html.escape_text_into(one_line(chart.nodes.at_view(e.to).label), mut out)
+        }
+        if !first { out.push_str("</li>") }
+    }
+    out.push_str("</ol></details>")
+}
+
+priv fn draw_flowchart(src: str) -> str fails { mermaid.Error } {
+    let chart = mermaid.parse_flowchart(src, FLOWCHART_LIMITS)?
+    let title = one_line(chart.title ?? "")
+    chart.title = .None
+    let measure = mermaid.HeadlessMeasure { char_width_ratio: 0.57, line_height_ratio: 1.35 }
+    let wide = mermaid.layout_flowchart(chart, flowchart_style(false), measure)?
+    let label = if title.is_empty() { "Flowchart with ${chart.nodes.len()} steps" } else { "Flowchart: ${title}" }
+
+    let out = std.bytes.Bytes.with_capacity(8192u64)
+    out.push_str("<figure class=\"flowchart\">")
+    if wide.width <= PHONE_WIDTH {
+        push_svg(mut out, wide, label, "")
+    } else {
+        push_svg(mut out, wide, label, " flowchart__svg--wide")
+        chart.dir = .Down
+        let narrow = mermaid.layout_flowchart(chart, flowchart_style(true), measure)?
+        push_svg(mut out, narrow, label, " flowchart__svg--narrow")
+    }
+    if !title.is_empty() {
+        out.push_str("<figcaption>")
+        html.escape_text_into(title, mut out)
+        out.push_str("</figcaption>")
+    }
+    push_chart_text(mut out, chart)
+    out.push_str("</figure>")
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+/// The figure for a flowchart fence, or `.None` when it should stay a code block.
+pub fn render_flowchart(lang: str, code: str) -> Option<str> {
+    if lang != "mermaid" && lang != "flowchart" { return .None }
+    if code.trim().is_empty() { return .None }
+    try { .Some(draw_flowchart(flowchart_source(lang, code))?) } catch {
+        mermaid.Error.Empty => .None,
+        mermaid.Error.UnsupportedDiagram { .. } => .None,
+        mermaid.Error.Syntax { .. } => .None,
+        mermaid.Error.LimitExceeded { .. } => .None,
+    }
+}

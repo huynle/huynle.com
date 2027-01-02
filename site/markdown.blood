@@ -410,7 +410,8 @@ priv fn push_flow(mut out: std.bytes.Bytes, code: str) {
     out.push_str("</ol>")
 }
 
-priv fn highlight_code_blocks(markup: str) -> str {
+// Flowcharts are drawn here but inserted after the sanitizer: `marker` + index + "END" holds their place.
+priv fn highlight_code_blocks(markup: str, marker: str, mut charts: Vec<str>) -> str {
     let out = std.bytes.Bytes.with_capacity(markup.len() + 256u64)
     let at: u64 = 0u64
     while at < markup.len() {
@@ -435,6 +436,12 @@ priv fn highlight_code_blocks(markup: str) -> str {
         let code = if code_raw.ends_with("\n") { code_raw[0u64..(code_raw.len() - 1u64)].clone() } else { code_raw }
         if lang == "flow" {
             push_flow(mut out, code)
+            at = end + 13u64
+            continue
+        }
+        if render_flowchart(lang, code) is .Some(chart) {
+            out.push_str("<p>${marker}${charts.len()}END</p>")
+            charts.push(chart)
             at = end + 13u64
             continue
         }
@@ -543,7 +550,7 @@ priv fn is_safe_href(raw: str) -> bool {
     }
 }
 
-priv fn rewrite_brain_img_src(raw: str, brain_assets: Map<str, str>) -> Option<str> {
+priv fn rewrite_brain_img_src(raw: str, images: ImageSet) -> Option<str> {
     let trimmed = raw.trim()
     if trimmed.is_empty() { return .None }
     // Rewrite relative `(../)+assets/brain/<file>` to hashed asset URL
@@ -555,9 +562,7 @@ priv fn rewrite_brain_img_src(raw: str, brain_assets: Map<str, str>) -> Option<s
         let h = rest.find("#") ?? rest.len()
         let cut = if q < h { q } else { h }
         let fname = rest[0u64..cut].clone()
-        if brain_assets.lookup(fname) is .Some(mapped) {
-            return .Some(mapped)
-        }
+        if images.photos.lookup(fname) is .Some(photo) { return .Some(photo.url.clone()) }
     }
     match extract_url_scheme(trimmed) {
         .None => {
@@ -685,7 +690,7 @@ priv fn find_closing_tag_ci(s: str, from: u64, tag: str) -> u64 {
     n
 }
 
-priv fn sanitize_html(raw: str, brain_assets: Map<str, str>) -> str {
+priv fn sanitize_html(raw: str, images: ImageSet) -> str {
     let out = std.bytes.Bytes.with_capacity(raw.len())
     let n = raw.len()
     let i: u64 = 0u64
@@ -778,10 +783,16 @@ priv fn sanitize_html(raw: str, brain_assets: Map<str, str>) -> str {
             i = tag_end + 1u64
             continue
         }
+        let known: Option<Photo> = .None
+        let sized = false
+        let timed = false
+        let near_top = out.len() < 1200u64
         out.push_byte('<')
         out.push_str(tag)
         for ai in 0..attrs.len() {
             let (k, v_raw, is_bool) = attrs[ai]
+            if k == "width" || k == "height" { sized = true }
+            if k == "loading" { timed = true }
             if k == "style" || k.starts_with("on") { continue }
             let v = html.decode_entities(v_raw)
             if k == "class" {
@@ -802,10 +813,11 @@ priv fn sanitize_html(raw: str, brain_assets: Map<str, str>) -> str {
                 continue
             }
             if tag == "img" && k == "src" {
-                if rewrite_brain_img_src(v, brain_assets) is .Some(safe_src) {
+                if rewrite_brain_img_src(v, images) is .Some(safe_src) {
                     out.push_str(" src=\"")
                     html.escape_attr_into(safe_src, mut out)
                     out.push_byte('"')
+                    if images.names.lookup(safe_src) is .Some(name) { known = images.photos.lookup(name) }
                 }
                 continue
             }
@@ -830,6 +842,12 @@ priv fn sanitize_html(raw: str, brain_assets: Map<str, str>) -> str {
                 html.escape_attr_into(v, mut out)
                 out.push_byte('"')
             }
+        }
+        if tag == "img" {
+            if known is .Some(photo) {
+                if !sized && photo.w > 0u64 { out.push_str(" width=\"${photo.w}\" height=\"${photo.h}\"") }
+            }
+            if !timed && !near_top { out.push_str(" loading=\"lazy\" decoding=\"async\"") }
         }
         out.push_byte('>')
         i = tag_end + 1u64
@@ -917,9 +935,17 @@ priv fn add_heading_ids_and_toc(markup: str) -> RenderedMarkdown {
     }
 }
 
-pub fn render_markdown(src: str, brain_assets: Map<str, str>) -> RenderedMarkdown {
+pub fn render_markdown(src: str, images: ImageSet) -> RenderedMarkdown {
+    let marker = "BLOODFLOWCHART"
+    while src.contains(marker) { marker.push("X") }
+    let charts: Vec<str> = []
     let with_fn = render_markdown_with_footnotes(src)
-    let highlighted = highlight_code_blocks(with_fn)
-    let clean = sanitize_html(highlighted, brain_assets)
-    add_heading_ids_and_toc(clean)
+    let highlighted = highlight_code_blocks(with_fn, marker, mut charts)
+    let clean = sanitize_html(highlighted, images)
+    let rendered = add_heading_ids_and_toc(clean)
+    rendered.html = layout_figures(rendered.html)
+    for i in 0..charts.len() {
+        rendered.html = rendered.html.replace("<p>${marker}${i}END</p>", charts[i])
+    }
+    rendered
 }

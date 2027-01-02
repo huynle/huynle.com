@@ -200,6 +200,19 @@ pub fn is_nav_current(path: str, href: str) -> bool {
     section == href || (href != "/" && section.starts_with(href))
 }
 
+/// Which of the five menu items a page belongs to (empty for the home page and search).
+pub fn nav_section(path: str) -> str {
+    for href in ["/projects/", "/adventures/", "/log/"] {
+        if path.starts_with(href) { return href.clone() }
+    }
+    if path.starts_with("/posts/traveling/") { return "/adventures/" }
+    for href in ["/posts/", "/wiki/", "/workshop/", "/archive/", "/tags/"] {
+        if path.starts_with(href) { return "/posts/" }
+    }
+    if path == "/about/" || path == "/now/" { return "/about/" }
+    ""
+}
+
 priv fn strip_fenced_code(markdown: str) -> str {
     let out = std.bytes.Bytes.with_capacity(markdown.len())
     let in_fence = false
@@ -257,166 +270,6 @@ pub fn reading_time(markdown: str) -> u64 {
     if mins < 1u64 { 1u64 } else { mins }
 }
 
-priv fn find_matching_bracket(s: str, open: u64) -> Option<u64> {
-    let depth: u64 = 0u64
-    let i = open
-    while i < s.len() {
-        let b = s.byte(i)
-        if b == '\\' && i + 1u64 < s.len() {
-            i += 2u64
-            continue
-        }
-        if b == '[' { depth += 1u64 }
-        else if b == ']' {
-            if depth <= 1u64 { return .Some(i) }
-            depth -= 1u64
-        }
-        i += 1u64
-    }
-    .None
-}
-
-priv fn find_closing_paren(s: str, open: u64) -> Option<u64> {
-    let depth: u64 = 0u64
-    let i = open
-    while i < s.len() {
-        let b = s.byte(i)
-        if b == '\\' && i + 1u64 < s.len() {
-            i += 2u64
-            continue
-        }
-        if b == '(' { depth += 1u64 }
-        else if b == ')' {
-            if depth <= 1u64 { return .Some(i) }
-            depth -= 1u64
-        }
-        i += 1u64
-    }
-    .None
-}
-
-priv fn strip_md_images_and_unwrap_links(s: str) -> str {
-    let out = std.bytes.Bytes.with_capacity(s.len())
-    let i: u64 = 0u64
-    let n = s.len()
-    while i < n {
-        let b = s.byte(i)
-        if b == '!' && i + 1u64 < n && s.byte(i + 1u64) == '[' {
-            if find_matching_bracket(s, i + 1u64) is .Some(close_b) {
-                if close_b + 1u64 < n && s.byte(close_b + 1u64) == '(' {
-                    if find_closing_paren(s, close_b + 1u64) is .Some(close_p) {
-                        out.push_byte(' ')
-                        i = close_p + 1u64
-                        continue
-                    }
-                }
-            }
-        }
-        if b == '[' {
-            if find_matching_bracket(s, i) is .Some(close_b) {
-                if close_b + 1u64 < n && s.byte(close_b + 1u64) == '(' {
-                    if find_closing_paren(s, close_b + 1u64) is .Some(close_p) {
-                        out.push_str(s[(i + 1u64)..close_b])
-                        i = close_p + 1u64
-                        continue
-                    }
-                }
-            }
-        }
-        out.push_byte(b)
-        i += 1u64
-    }
-    std.text.from_utf8_lossy(out.view_of())
-}
-
-priv fn strip_html_tags(s: str) -> str {
-    let out = std.bytes.Bytes.with_capacity(s.len())
-    let i: u64 = 0u64
-    let n = s.len()
-    while i < n {
-        if s.byte(i) == '<' {
-            let close = s.find_from(">", i + 1u64) ?? n
-            if close < n {
-                out.push_byte(' ')
-                i = close + 1u64
-                continue
-            }
-        }
-        out.push_byte(s.byte(i))
-        i += 1u64
-    }
-    std.text.from_utf8_lossy(out.view_of())
-}
-
-pub fn extract_search_text(markdown: str, max_len: u64) -> str {
-    let step1 = strip_fenced_code(markdown)
-    let step2 = strip_md_images_and_unwrap_links(step1)
-    let step3 = strip_html_tags(step2)
-    let out = std.bytes.Bytes.with_capacity(step3.len())
-    let prev_space = true
-    for i in 0..step3.len() {
-        let b = step3.byte(i)
-        let is_ws = b <= 32u8 || b == '#' || b == '>' || b == '*' || b == '_' || b == '`' || b == '~' || b == '|'
-        if is_ws {
-            if !prev_space {
-                out.push_byte(' ')
-                prev_space = true
-            }
-        } else {
-            out.push_byte(b)
-            prev_space = false
-        }
-    }
-    let cleaned = std.text.from_utf8_lossy(out.view_of()).trim()
-    if cleaned.len() <= max_len { return cleaned }
-    let cut_pos = cleaned.floor_char_boundary(max_len)
-    let cut = cleaned[0u64..cut_pos].clone()
-    let last_space: u64 = 0u64
-    let found_space = false
-    for i in 0..cut.len() {
-        if cut.byte(i) == ' ' {
-            last_space = i
-            found_space = true
-        }
-    }
-    if found_space && last_space * 10u64 > max_len * 7u64 {
-        cut[0u64..last_space].clone().trim()
-    } else {
-        cut.trim()
-    }
-}
-
-priv fn ln_approx(x_in: f64) -> f64 {
-    if x_in <= 0.0 { return 0.0 }
-    let x = x_in
-    let k: i64 = 0
-    while x > 1.5 {
-        x = x / 2.0
-        k += 1
-    }
-    while x < 0.75 {
-        x = x * 2.0
-        k -= 1
-    }
-    let y = (x - 1.0) / (x + 1.0)
-    let y2 = y * y
-    let sum = y + (y * y2) / 3.0 + (y * y2 * y2) / 5.0 + (y * y2 * y2 * y2) / 7.0 + (y * y2 * y2 * y2 * y2) / 9.0
-    2.0 * sum + k.to_f64() * 0.6931471805599453
-}
-
-pub fn tag_size_tier(count: u64, min_count: u64, max_count: u64) -> u8 {
-    let log_min = ln_approx(min_count.to_f64())
-    let log_max = ln_approx((max_count + 1u64).to_f64())
-    let span = log_max - log_min
-    let weight = if span > 0.0 { (ln_approx(count.to_f64()) - log_min) / span } else { 0.0 }
-    let size_rem = 0.84 + (1.32 - 0.84) * weight
-    if size_rem >= 1.22 { 5u8 }
-    else if size_rem >= 1.12 { 4u8 }
-    else if size_rem >= 1.02 { 3u8 }
-    else if size_rem >= 0.92 { 2u8 }
-    else { 1u8 }
-}
-
 // ── Domain structs ───────────────────────────────────────────────────────────
 
 @derive(Copy, Eq, Show)
@@ -469,7 +322,17 @@ pub struct Post {
     pub body: str
     pub html: str
     pub headings: Vec<TocHeading>
+    pub image: Option<PostImage> = .None
+    pub cover: bool = false // show `image` above the text
+    pub words: u64 = 0u64
 }
+
+/// Shorter than this, a post is labelled as a note.
+pub const NOTE_WORDS: u64 = 80u64
+
+pub fn Post.is_note(p: Post) -> bool { p.words < NOTE_WORDS }
+
+pub fn is_adventure(p: Post) -> bool { p.section == "traveling" || !p.adventure_topics.is_empty() }
 
 pub fn Post.effective_date(p: Post) -> Date {
     p.lastmod ?? p.date
@@ -508,13 +371,6 @@ pub struct TaxonomyGroup {
     pub post_indices: Vec<u64>
 }
 
-pub struct TagCloudItem {
-    pub name: str
-    pub slug: str
-    pub count: u64
-    pub tier: u8
-}
-
 pub struct YearGroup {
     pub year: u32
     pub post_indices: Vec<u64>
@@ -532,7 +388,7 @@ pub fn post_section_crumb(p: Post) -> SectionCrumb {
     if !p.project_topics.is_empty() || p.section == "projs" {
         return SectionCrumb { href: "/projects/", label: "Projects" }
     }
-    SectionCrumb { href: "/posts/", label: "Posts" }
+    SectionCrumb { href: "/posts/", label: "Writing" }
 }
 
 pub fn post_search_section(p: Post) -> str {
@@ -540,7 +396,7 @@ pub fn post_search_section(p: Post) -> str {
     if p.section == "projs" { return "Projects" }
     if p.section == "traveling" { return "Adventures" }
     if p.section == "wiki" { return "Wiki" }
-    "Posts"
+    "Writing"
 }
 
 pub fn sort_post_indices_by_date_desc(posts: [Post]) -> Vec<u64> {
@@ -634,29 +490,6 @@ pub fn group_taxonomy_indices(
     groups
 }
 
-pub fn build_tag_cloud(groups: [TaxonomyGroup]) -> Vec<TagCloudItem> {
-    if groups.is_empty() { return [] }
-    let min_c = groups[0].post_indices.len()
-    let max_c = min_c
-    for i in 1..groups.len() {
-        let c = groups[i].post_indices.len()
-        if c < min_c { min_c = c }
-        if c > max_c { max_c = c }
-    }
-    let out: Vec<TagCloudItem> = []
-    for i in 0..groups.len() {
-        let g = groups[i]
-        let c = g.post_indices.len()
-        out.push(TagCloudItem {
-            name: g.name.clone(),
-            slug: g.slug.clone(),
-            count: c,
-            tier: tag_size_tier(c, min_c, max_c),
-        })
-    }
-    out
-}
-
 pub fn group_by_year_indices(posts: [Post], by_date_desc: [u64]) -> Vec<YearGroup> {
     let groups: Vec<YearGroup> = []
     for i in 0..by_date_desc.len() {
@@ -720,7 +553,6 @@ pub struct SiteData {
     pub workshop_topics: Vec<TaxonomyGroup>
     pub adventure_topics: Vec<TaxonomyGroup>
     pub tags: Vec<TaxonomyGroup>
-    pub tag_cloud: Vec<TagCloudItem>
     pub project_titles: Map<str, str>
     pub build_year: i32 // footer copyright
 }

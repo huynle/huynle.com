@@ -24,6 +24,18 @@ priv fn add_home_page(mut site: web.build.Site, data: SiteData, css_url: str) {
     let log_lim = if data.logs.len() < 5u64 { data.logs.len() } else { 5u64 }
     for i in 0..log_lim { latest_updates.push(i) }
 
+    let start: Vec<u64> = []
+    let start_kinds: Vec<str> = []
+    for pick in start_picks() {
+        for i in 0..data.posts.len() {
+            if data.posts[i].id == pick.post && start.len() < START_LIMIT {
+                start.push(i)
+                start_kinds.push(pick.kind.clone())
+            }
+        }
+    }
+    let common = common_tags(data.tags)
+
     add_site_page(mut site, "/", css_url, PageMeta { script: "/js/planes.js" }) { v =>
         render_shell(data, "/", mut v) { v =>
             v.section(class: "hero") { v =>
@@ -51,6 +63,14 @@ priv fn add_home_page(mut site: web.build.Site, data: SiteData, css_url: str) {
                             v.link("/about/") { v => v.text("Find out a little more here.") }
                         }
                     }
+                }
+            }
+
+            if !start.is_empty() {
+                v.section(class: "wrap section") { v =>
+                    v.attr("aria-labelledby", "start-title")
+                    draw_section_label(SectionLabel { n: "00", label: "Start here", id: "start-title" }, mut v)
+                    v.div(class: "section__body") { v => draw_link_cards(data.posts, start, start_kinds, mut v) }
                 }
             }
 
@@ -129,7 +149,13 @@ priv fn add_home_page(mut site: web.build.Site, data: SiteData, css_url: str) {
                 v.attr("aria-labelledby", "tags-title")
                 draw_section_label(SectionLabel { n: "04", label: "Tags", id: "tags-title", href: "/tags/", link_label: "All tags" }, mut v)
                 v.div(class: "section__body") { v =>
-                    draw_tag_cloud(data.tag_cloud, mut v)
+                    v.p(class: "section__sub mono muted") { v => v.text("Used more than once") }
+                    v.div(class: "topic-bar") { v =>
+                        for i in 0..common.len() {
+                            let t = data.tags[common[i]]
+                            draw_topic_pill("/tags/${t.slug}/", t.name, t.post_indices.len(), mut v)
+                        }
+                    }
                 }
             }
         }
@@ -252,7 +278,7 @@ priv fn add_archive_page(mut site: web.build.Site, data: SiteData, css_url: str)
                     v.attr("aria-labelledby", "year-${yg.year}")
                     draw_section_label(SectionLabel { n: "${yg.year}", label: "${cnt} ${noun}", id: "year-${yg.year}" }, mut v)
                     v.div(class: "section__body") { v =>
-                        draw_post_list(data.posts, yg.post_indices, PostListOptions {}, mut v)
+                        draw_post_list(data.posts, yg.post_indices, PostListOptions { hide_thumbs: true }, mut v)
                     }
                 }
             }
@@ -270,7 +296,7 @@ priv fn add_search_page(mut site: web.build.Site, data: SiteData, css_url: str) 
                 v.p(class: "kicker mono") { v => v.text("Site index") }
                 v.h1(class: "page-head__title") { v => v.text("Search") }
                 v.p(class: "page-head__lede") { v =>
-                    v.text("Filter posts, wiki notes, workshop logs, adventures, and tags. Tip: press ")
+                    v.text("Looks through the full text of every page, and forgives small typos. Tip: press ")
                     v.el("kbd") { v => v.text("/") }
                     v.text(" or ")
                     v.el("kbd") { v => v.text("⌘K") }
@@ -295,6 +321,7 @@ priv fn add_search_page(mut site: web.build.Site, data: SiteData, css_url: str) 
                         v.attr("autocomplete", "off")
                     }
                 }
+                v.div(id: "search-page-filter", class: "search-filter", role: "group", label: "Show results from") { _ => () }
                 v.p(id: "search-page-status", class: "search-page__status") { v =>
                     v.attr("aria-live", "polite")
                     v.text("Loading index…")
@@ -371,13 +398,13 @@ priv fn draw_lost_flight(mut v: web.View<()>) {
 
 priv fn add_posts_pages(mut site: web.build.Site, data: SiteData, css_url: str) {
     add_site_page(mut site, "/posts/", css_url, PageMeta {
-        title: "Posts",
+        title: "Writing",
         description: "All posts, project notes, workshop logs, wiki references, and adventures by Huy Le.",
     }) { v =>
         render_shell(data, "/posts/", mut v) { v =>
             v.header(class: "wrap page-head") { v =>
-                v.p(class: "kicker mono") { v => v.text("Posts") }
-                v.h1(class: "page-head__title") { v => v.text("Posts") }
+                v.p(class: "kicker mono") { v => v.text("Writing") }
+                v.h1(class: "page-head__title") { v => v.text("Writing") }
                 v.p(class: "page-head__lede") { v =>
                     v.text("Notes and write-ups from the bench, workshop, terminal, and trail — ordered by last edited date. Also available as ")
                     v.link("/rss.xml") { v => v.text("RSS") }
@@ -390,7 +417,7 @@ priv fn add_posts_pages(mut site: web.build.Site, data: SiteData, css_url: str) 
                     v.link("/workshop/", class: "topic-pill mono") { v => v.text("Workshop") }
                     v.link("/adventures/", class: "topic-pill mono") { v => v.text("Adventures") }
                     v.link("/wiki/", class: "topic-pill mono") { v => v.text("Wiki") }
-                    v.link("/tags/", class: "topic-pill mono") { v => v.text("Tags") }
+                    v.link("/tags/", class: "topic-pill mono") { v => v.text("Topics & tags") }
                     v.link("/archive/", class: "topic-pill mono") { v => v.text("Archive") }
                 }
             }
@@ -414,6 +441,8 @@ priv fn add_posts_pages(mut site: web.build.Site, data: SiteData, css_url: str) 
         let route = "/posts/${post.id}/"
         let adj = get_adjacent_post_indices(data.posts, data.posts_by_date, pi)
         let mins = reading_time(post.body)
+        let length = if post.is_note() { "note" } else { "${mins} min read" }
+        let related = related_posts(data.posts, pi, adj)
         let has_toc = post.headings.len() >= 3u64
         let crumb = post_section_crumb(post)
         let has_distinct_lastmod = match post.lastmod {
@@ -452,7 +481,7 @@ priv fn add_posts_pages(mut site: web.build.Site, data: SiteData, css_url: str) 
                                     }
                                     v.text(" ")
                                     v.span(class: "sep", decorative: true) { v => v.text("·") }
-                                    v.text(" ${mins} min read")
+                                    v.text(" ${length}")
                                 }
                                 v.h1(class: "article__title") { v => v.text(post.title) }
                                 v.p(class: "article__dek") { v => v.text(post.summary) }
@@ -499,11 +528,17 @@ priv fn add_posts_pages(mut site: web.build.Site, data: SiteData, css_url: str) 
                                 }
                             }
 
+                            if post.cover {
+                                if post.image is .Some(img) { draw_cover(img, mut v) }
+                            }
+
                             draw_toc(post.headings, true, mut v)
 
                             v.div(class: "prose article__body") { v =>
                                 v.html(web.Html.trusted(post.html))
                             }
+
+                            draw_related(data.posts, related, mut v)
 
                             if adj.prev is .Some(_) || adj.next is .Some(_) {
                                 v.nav(class: "article__pager", label: "Adjacent posts") { v =>
@@ -550,7 +585,7 @@ priv fn add_posts_pages(mut site: web.build.Site, data: SiteData, css_url: str) 
                                     v.span(decorative: true) { v => v.text("←") }
                                     v.text(" All ${std.text.lower(crumb.label)}")
                                 }
-                                v.link("/posts/") { v => v.text("All posts") }
+                                if crumb.href != "/posts/" { v.link("/posts/") { v => v.text("All writing") } }
                                 v.link("/rss.xml") { v => v.text("RSS") }
                             }
                         }
@@ -826,7 +861,7 @@ priv fn add_adventures_pages(mut site: web.build.Site, data: SiteData, css_url: 
     for i in 0..data.posts_by_date.len() {
         let pi = data.posts_by_date[i]
         let p = data.posts[pi]
-        if p.section == "traveling" || !p.adventure_topics.is_empty() {
+        if is_adventure(p) {
             adv_posts.push(pi)
         }
     }
@@ -857,7 +892,7 @@ priv fn add_adventures_pages(mut site: web.build.Site, data: SiteData, css_url: 
                 v.attr("aria-labelledby", "adventures-list")
                 draw_section_label(SectionLabel { n: pad2(adv_posts.len()), label: "Stories", id: "adventures-list" }, mut v)
                 v.div(class: "section__body") { v =>
-                    draw_post_list(data.posts, adv_posts, PostListOptions { show_summary: true, show_tags: true }, mut v)
+                    draw_photo_grid(data.posts, adv_posts, mut v)
                 }
             }
         }
@@ -889,7 +924,7 @@ priv fn add_adventures_pages(mut site: web.build.Site, data: SiteData, css_url: 
                     v.attr("aria-labelledby", "adv-topic-posts")
                     draw_section_label(SectionLabel { n: pad2(cnt), label: "Entries", id: "adv-topic-posts" }, mut v)
                     v.div(class: "section__body") { v =>
-                        draw_post_list(data.posts, topic.post_indices, PostListOptions { show_summary: true, show_tags: true }, mut v)
+                        draw_photo_grid(data.posts, topic.post_indices, mut v)
                     }
                 }
             }
@@ -1018,25 +1053,48 @@ priv fn add_wiki_page(mut site: web.build.Site, data: SiteData, css_url: str) {
     }
 }
 
+// The topics of all three sections, biggest first.
+priv fn all_topics(data: SiteData) -> Vec<NavLink> {
+    let out = topic_links("", "/projects/", data.project_topics)
+    for l in topic_links("", "/workshop/", data.workshop_topics) { out.push(NavLink { href: l.href.clone(), label: l.label.clone(), count: l.count }) }
+    for l in topic_links("", "/adventures/", data.adventure_topics) { out.push(NavLink { href: l.href.clone(), label: l.label.clone(), count: l.count }) }
+    let kept: Vec<NavLink> = []
+    for l in out {
+        if l.count > 0u64 { kept.push(NavLink { href: l.href.clone(), label: l.label.clone(), count: l.count }) }
+    }
+    kept.sort_by { a, b =>
+        if a.count > b.count { .Less } else if a.count < b.count { .Greater } else { cmp_str_ci(a.label, b.label) }
+    }
+    kept
+}
+
 priv fn add_tags_pages(mut site: web.build.Site, data: SiteData, css_url: str) {
+    let topics = all_topics(data)
     add_site_page(mut site, "/tags/", css_url, PageMeta {
         title: "Tags",
         description: "Browse all tags across huynle.com.",
     }) { v =>
         render_shell(data, "/tags/", mut v) { v =>
             v.header(class: "wrap page-head") { v =>
-                v.p(class: "kicker mono") { v => v.text("Tags") }
-                v.h1(class: "page-head__title") { v => v.text("Tags") }
+                v.p(class: "kicker mono") { v => v.text("Topics & tags") }
+                v.h1(class: "page-head__title") { v => v.text("Topics & tags") }
                 v.p(class: "page-head__lede") { v =>
-                    v.text("${data.tag_cloud.len()} tags across projects, workshop logs, wiki notes, and adventures.")
+                    v.text("Start with a topic for the big groups, or look up a tag below.")
                 }
             }
             v.section(class: "wrap section") { v =>
-                v.attr("aria-labelledby", "tag-cloud-all")
-                draw_section_label(SectionLabel { n: pad2(data.tag_cloud.len()), label: "Cloud", id: "tag-cloud-all" }, mut v)
+                v.attr("aria-labelledby", "topics")
+                draw_section_label(SectionLabel { n: pad2(topics.len()), label: "Topics", id: "topics" }, mut v)
                 v.div(class: "section__body") { v =>
-                    draw_tag_cloud(data.tag_cloud, mut v)
+                    v.div(class: "topic-bar") { v =>
+                        for i in 0..topics.len() { draw_topic_pill(topics[i].href, topics[i].label, topics[i].count, mut v) }
+                    }
                 }
+            }
+            v.section(class: "wrap section") { v =>
+                v.attr("aria-labelledby", "all-tags")
+                draw_section_label(SectionLabel { n: pad2(data.tags.len()), label: "Tags A–Z", id: "all-tags" }, mut v)
+                v.div(class: "section__body") { v => draw_tag_index(data.tags, mut v) }
             }
         }
     }
