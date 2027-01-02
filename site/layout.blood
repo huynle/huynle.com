@@ -5,6 +5,7 @@ pub struct PageMeta {
     pub description: str = ""
     pub og_type: str = "website"
     pub noindex: bool = false
+    pub script: str = "" // extra deferred script for this page only
 }
 
 pub fn add_site_page(
@@ -24,6 +25,7 @@ pub fn add_site_page(
 
     let more: Vec<web.Head.Tag> = []
     more.push(web.Head.Tag.script("/js/site.js", false))
+    if !meta.script.is_empty() { more.push(web.Head.Tag.script(meta.script, true)) }
     let icon_tag = web.Head.Tag.link("icon", "/img/favicon.png")
     more.push(web.Head.Tag.attr(move icon_tag, "type", "image/png"))
     more.push(web.Head.Tag.link("sitemap", "/sitemap.xml"))

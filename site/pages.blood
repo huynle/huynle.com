@@ -24,7 +24,7 @@ priv fn add_home_page(mut site: web.build.Site, data: SiteData, css_url: str) {
     let log_lim = if data.logs.len() < 5u64 { data.logs.len() } else { 5u64 }
     for i in 0..log_lim { latest_updates.push(i) }
 
-    add_site_page(mut site, "/", css_url, PageMeta {}) { v =>
+    add_site_page(mut site, "/", css_url, PageMeta { script: "/js/planes.js" }) { v =>
         render_shell(data, "/", mut v) { v =>
             v.section(class: "hero") { v =>
                 v.attr("aria-labelledby", "intro")

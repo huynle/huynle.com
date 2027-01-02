@@ -56,6 +56,8 @@
   --selection: rgb(42 100 150 / 0.2);
   --logo-filter: none;
   --img-filter: none;
+  --plane: #e3e9f1;
+  --plane-line: #b9c6d6;
 
   --font-name: 'Nexa Bold', 'Helvetica Neue', Arial, sans-serif;
   --font-ui: 'Raleway', 'Helvetica Neue', Arial, sans-serif;
@@ -107,6 +109,8 @@
   --selection: rgb(127 179 230 / 0.28);
   --logo-filter: invert(0.88);
   --img-filter: brightness(0.92) contrast(1.04);
+  --plane: #2a3242;
+  --plane-line: #465269;
 }
 
 /* ---------- Reset-ish ---------- */
@@ -142,6 +146,30 @@ body {
   line-height: 1.6;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
+}
+
+/* Home page background scene (js/planes.js): behind everything, fading out below the first screen. */
+.planes {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: -1;
+  width: 100%;
+  height: 100vh;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 1.2s ease;
+  -webkit-mask-image: linear-gradient(#000 60%, transparent);
+  mask-image: linear-gradient(#000 60%, transparent);
+}
+
+.planes.is-ready {
+  opacity: 1;
+}
+
+@media print {
+  .planes {
+    display: none;
+  }
 }
 
 main {
