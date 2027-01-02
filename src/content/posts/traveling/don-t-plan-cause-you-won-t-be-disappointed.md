@@ -12,7 +12,7 @@ brainId: "q70hxx3s"
 
 Have you ever spent $30 bucks on McDonald’s for four people. Maybe you have… maybe you haven’t. But the thing is… we just wanted to drop by a pick up a ‘small’ snack before we feast in Moab celebrating our conquering of Zion.
 
-![](../../../assets/brain/d81248bc-2671-4ebe-b902-e4d83aff196a.webp)
+![Four people standing on the edge of a cliff, dark against the rising or setting sun.](../../../assets/brain/d81248bc-2671-4ebe-b902-e4d83aff196a.webp)
 
 It took us a little longer than anticipated to get back to Moab from Zion, actually two hours more than the three hours anticipated due to miscalculation. Regardless, we made it back o Moab at 12PM. Moab, the place where you don’t want to be in the dead of summer, but the best place to be in the spring…. Especially during spring break. This was our problem, Moab was packed with people, campsites were all booked up. At midnight, all we wanted was to pitch tent, feast on our steak and shrimp and hit the bed. After about an hour of driving all over Moab to look for campsites, and our tank was on empty, we decided a beach was the next best thing we can get.
 

@@ -11,7 +11,7 @@ brainId: "y3ngyow6"
 
 Trip to Montana? Nawh! I'll do you one better! The Colorado Maroon Bells!
 
-![](../../../assets/brain/dea43cdb-38e6-46af-b72e-2238233a4b54.webp)
+![Red and yellow wildflowers in a green mountain valley, with snowy peaks behind.](../../../assets/brain/dea43cdb-38e6-46af-b72e-2238233a4b54.webp)
 
 <br />
 

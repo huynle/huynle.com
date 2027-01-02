@@ -8,6 +8,4 @@ legacyPath: "/esp-mcu.html"
 brainId: "vjkyh14a"
 ---
 
-![ESP MCU diagram](https://drive.google.com/uc)
-
 A location for all my ESP8266 projects.

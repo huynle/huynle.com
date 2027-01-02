@@ -13,7 +13,7 @@ brainId: "1srhhsmi"
 
 Arrived at the trailhead, we eagerly jumped out of the shuttle to start our adventure. Meanwhile we were doing our last gear check, a couple next to us (the only other people that rode with us to the trailhead on the shuttle) started talking and got into a small conversation. The only memorable thing about our little chat was when the gal said “… we don’t plan for our trips, that way, we would never be disappointed.”
 
-![](../../../assets/brain/98e2065f-fcb7-4a91-beaa-ad91bff75ff0.webp)
+![A long exposure of sparks flying from a spinning light beside a tree at night.](../../../assets/brain/98e2065f-fcb7-4a91-beaa-ad91bff75ff0.webp)
 
 While the couple were also getting ready, we decided to take off first into the woods. Unlike Moab where everything was pure copper red and shriveled junipers was everywhere in sight, Zion was a totally different beast! Trees, plants and animal thrived from the water source nearby. Tinted in red, Zion colors and features had a distinct difference compare to that of Moab’s national parks.
 

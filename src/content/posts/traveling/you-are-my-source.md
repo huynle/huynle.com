@@ -9,6 +9,6 @@ legacyPath: "/traveling/you-are-my-source.html"
 brainId: "slbqhh9j"
 ---
 
-![](../../../assets/brain/0e05c3d3-ba26-4301-8754-0c7a872bf2ac.webp)
+![Pink flowers lit from behind by a low sun.](../../../assets/brain/0e05c3d3-ba26-4301-8754-0c7a872bf2ac.webp)
 
 As a flower can reliably depends on the Sun. <u>I</u> on You.
