@@ -88,8 +88,6 @@ QNAP will always be running to support the network
         -   PiHole also?
 
     -   HASSIO - Manjaro
-        -   user: hassio
-        -   password: hassio
 
 
 ## IoT
@@ -186,12 +184,11 @@ DNS you can specify the DNS for each interface
 
 + for DNS setting
   + make sure we catch all subdomain coming in!
-  + ![](https://i.imgur.com/vkSORJe.png)
   + <https://www.linode.com/docs/networking/dns/common-dns-configurations/#use-wildcard-dns-records>
 
 + for authorization to work, DNS for wildcard needs to be set like this
   + Oauth.DOMAINNAME.com is needed specifically for the oauth app, this
-    might be changable ![](https://i.imgur.com/upVqhY0.png)
+    might be changable
 
 ## Docker compose home assistant
 
