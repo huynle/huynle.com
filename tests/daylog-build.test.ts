@@ -1,13 +1,14 @@
 /**
- * Day logs through a REAL `astro build`: a scratch copy of the site gets a baseline post and the same post with a day
- * log built from a hostile corpus. Each hostile line is either rejected by addDayLog or ends up as plain text in the
- * day's list; the built page outside the inserted day block (prose incl. footnotes, ToC) is byte-identical to the
- * baseline, and inside it only the day heading and ul/li/p/code/em/strong/del/a[href^=http|mailto] appear.
- * Takes ~20 s (one site build). SKIP_BUILD_TESTS=1 skips it.
+ * Day logs through a REAL Blood site build (`huynle-site`): a scratch copy of the site gets a baseline post and the
+ * same post with a day log built from a hostile corpus. Each hostile line is either rejected by addDayLog or ends up
+ * as plain text in the day's list; the built page outside the inserted day block (prose incl. footnotes, ToC) is
+ * byte-identical to the baseline, and inside it only the day heading and
+ * ul/li/p/code/em/strong/del/a[href^=http|mailto] appear.
+ * SKIP_BUILD_TESTS=1 skips it.
  */
 import { spawnSync } from 'node:child_process';
-import { cpSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { addDayLog, DayLogRejected } from '../scripts/lib/daylog.ts';
@@ -79,7 +80,20 @@ function cutDay(html: string): [string, string] {
   return [html.slice(0, start) + html.slice(i), html.slice(start, i)];
 }
 
-describe.skipIf(process.env.SKIP_BUILD_TESTS === '1')('day log through a real astro build', () => {
+function ensureGeneratorBinary(): string {
+  const bin = join(ROOT, 'target/huynle-site');
+  if (existsSync(bin)) return bin;
+  const pathEnv = `${join(homedir(), '.blood/bin')}:${process.env.PATH ?? ''}`;
+  const built = spawnSync('blood', ['build', '-o', 'target/huynle-site'], {
+    cwd: ROOT,
+    env: { ...process.env, PATH: pathEnv },
+    encoding: 'utf8',
+  });
+  expect(built.status, built.stderr.slice(-2000)).toBe(0);
+  return bin;
+}
+
+describe.skipIf(process.env.SKIP_BUILD_TESTS === '1')('day log through a real blood-web build', () => {
   it('hostile lines are plain text in the day list or rejected; the rest of the page is byte-identical', () => {
     const accepted: string[] = [];
     const rejected: string[] = [];
@@ -95,12 +109,12 @@ describe.skipIf(process.env.SKIP_BUILD_TESTS === '1')('day log through a real as
     expect(rejected).toEqual(['[click](javascript:alert(1))', 'see [docs] there', '![img](https://example.com/i.png)']);
     const after = addDayLog(BASE, DAY, accepted.join('\n')).body;
 
+    const bin = ensureGeneratorBinary();
     dir = mkdtempSync(join(tmpdir(), 'daylog-build-'));
-    for (const p of ['src', 'public', 'astro.config.mjs', 'package.json', 'tsconfig.json']) cpSync(join(ROOT, p), join(dir, p), { recursive: true });
-    symlinkSync(join(ROOT, 'node_modules'), join(dir, 'node_modules'));
+    for (const p of ['src', 'public']) cpSync(join(ROOT, p), join(dir, p), { recursive: true });
     writeFileSync(join(dir, 'src/content/posts/zz-daylog-base.md'), FRONT('Daylog scratch') + BASE);
     writeFileSync(join(dir, 'src/content/posts/zz-daylog-after.md'), FRONT('Daylog scratch') + after);
-    const b = spawnSync(process.execPath, [join(ROOT, 'node_modules/astro/bin/astro.mjs'), 'build'], { cwd: dir, encoding: 'utf8' });
+    const b = spawnSync(bin, [join(dir, 'dist'), dir], { cwd: ROOT, encoding: 'utf8' });
     expect(b.status, b.stderr.slice(-2000)).toBe(0);
 
     const base = readFileSync(join(dir, 'dist/posts/zz-daylog-base/index.html'), 'utf8');
@@ -118,5 +132,5 @@ describe.skipIf(process.env.SKIP_BUILD_TESTS === '1')('day log through a real as
     // Huy-style inline links and code spans still work.
     expect(block).toContain('<a href="https://example.com/x">link</a>');
     expect(block).toContain('<code>a&lt;b</code>');
-  }, 240_000);
+  }, 120_000);
 });

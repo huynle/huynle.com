@@ -1,0 +1,322 @@
+namespace huynle_site
+
+@derive(Eq, Show)
+pub struct ContentError {
+    pub message: str
+}
+
+pub fn split_frontmatter(raw: str) -> (str, str) {
+    let src = if raw.starts_with("\u{feff}") { raw[3u64..raw.len()].clone() } else { raw.clone() }
+    let start: u64 = if src.starts_with("---\n") { 4u64 }
+        else if src.starts_with("---\r\n") { 5u64 }
+        else { return ("", src) }
+    let at = start
+    while at < src.len() {
+        let line_end = src.find_from("\n", at) ?? src.len()
+        let line = src[at..line_end].clone()
+        let clean = if line.ends_with("\r") { line[0u64..(line.len() - 1u64)].clone() } else { line }
+        if clean == "---" {
+            let fm = src[start..at].clone()
+            let body_start = if line_end < src.len() { line_end + 1u64 } else { src.len() }
+            let body = src[body_start..src.len()].clone()
+            return (fm, body)
+        }
+        if line_end >= src.len() { break }
+        at = line_end + 1u64
+    }
+    ("", src)
+}
+
+priv fn yaml_str_opt(doc: yaml.Doc, root: yaml.NodeId, key: str) -> Option<str> {
+    let .Some(node) = doc.get(root, key) else { return .None }
+    if doc.is_null(node) { return .None }
+    doc.as_str(node)
+}
+
+priv fn yaml_bool_or(doc: yaml.Doc, root: yaml.NodeId, key: str, fallback: bool) -> bool {
+    let .Some(node) = doc.get(root, key) else { return fallback }
+    doc.as_bool(node) ?? fallback
+}
+
+priv fn yaml_str_list(doc: yaml.Doc, root: yaml.NodeId, key: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let .Some(seq) = doc.get(root, key) else { return out }
+    let n = doc.child_count(seq)
+    for i in 0..n {
+        if doc.at(seq, i) is .Some(item) {
+            if doc.as_str(item) is .Some(s) {
+                let t = s.trim()
+                if !t.is_empty() { out.push(t) }
+            }
+        }
+    }
+    out
+}
+
+priv fn yaml_project_links(doc: yaml.Doc, root: yaml.NodeId, key: str) -> Vec<ProjectLink> {
+    let out: Vec<ProjectLink> = []
+    let .Some(seq) = doc.get(root, key) else { return out }
+    let n = doc.child_count(seq)
+    for i in 0..n {
+        if doc.at(seq, i) is .Some(item) {
+            let label = yaml_str_opt(doc, item, "label") ?? ""
+            let url = yaml_str_opt(doc, item, "url") ?? ""
+            if !label.is_empty() && !url.is_empty() {
+                out.push(ProjectLink { label, url })
+            }
+        }
+    }
+    out
+}
+
+priv fn parse_yaml_root(id: str, fm: str) -> (yaml.Doc, yaml.NodeId) fails { ContentError } {
+    let doc = yaml.parse(fm) catch {
+        e => fail ContentError { message: "${id}: invalid YAML frontmatter: ${e}" }
+    }
+    let .Some(root) = doc.root_id() else {
+        fail ContentError { message: "${id}: empty YAML frontmatter" }
+    }
+    (doc, root)
+}
+
+pub fn parse_post_file(id: str, raw: str, brain_assets: Map<str, str>) -> Post fails { ContentError } {
+    let (fm, body) = split_frontmatter(raw)
+    let (doc, root) = parse_yaml_root(id, fm)?
+    let draft = yaml_bool_or(doc, root, "draft", false)
+    let title = yaml_str_opt(doc, root, "title") ?? ""
+    if title.is_empty() { fail ContentError { message: "${id}: missing title" } }
+    let date_raw = yaml_str_opt(doc, root, "date") ?? ""
+    let .Some(date) = parse_date(date_raw) else {
+        fail ContentError { message: "${id}: invalid date '${date_raw}'" }
+    }
+    let lastmod: Option<Date> = match yaml_str_opt(doc, root, "lastmod") {
+        .Some(s) => parse_date(s),
+        .None => .None,
+    }
+    let summary = yaml_str_opt(doc, root, "summary") ?? ""
+    let tags = yaml_str_list(doc, root, "tags")
+    let section = yaml_str_opt(doc, root, "section") ?? "posts"
+    let project_topics = yaml_str_list(doc, root, "projectTopics")
+    let workshop_topics = yaml_str_list(doc, root, "workshopTopics")
+    let adventure_topics = yaml_str_list(doc, root, "adventureTopics")
+    let archived = yaml_bool_or(doc, root, "archived", false)
+    let rendered = if draft {
+        RenderedMarkdown { html: "", headings: [] }
+    } else {
+        render_markdown(body, brain_assets)
+    }
+    Post {
+        id: id.clone(),
+        title,
+        date,
+        lastmod,
+        summary,
+        tags,
+        draft,
+        section,
+        project_topics,
+        workshop_topics,
+        adventure_topics,
+        archived,
+        body,
+        html: rendered.html,
+        headings: rendered.headings,
+    }
+}
+
+pub fn parse_project_file(id: str, raw: str, brain_assets: Map<str, str>) -> Project fails { ContentError } {
+    let (fm, body) = split_frontmatter(raw)
+    let (doc, root) = parse_yaml_root(id, fm)?
+    let title = yaml_str_opt(doc, root, "title") ?? ""
+    if title.is_empty() { fail ContentError { message: "project ${id}: missing title" } }
+    let status_raw = yaml_str_opt(doc, root, "status") ?? "active"
+    let status: ProjectStatus = if status_raw == "active" { .Active }
+        else if status_raw == "paused" { .Paused }
+        else if status_raw == "shipped" { .Shipped }
+        else { fail ContentError { message: "project ${id}: invalid status '${status_raw}'" } }
+    let summary = yaml_str_opt(doc, root, "summary") ?? ""
+    let links = yaml_project_links(doc, root, "links")
+    let updated_raw = yaml_str_opt(doc, root, "updated") ?? ""
+    let .Some(updated) = parse_date(updated_raw) else {
+        fail ContentError { message: "project ${id}: invalid updated '${updated_raw}'" }
+    }
+    let rendered = render_markdown(body, brain_assets)
+    Project {
+        id: id.clone(),
+        title,
+        status,
+        summary,
+        links,
+        updated,
+        body,
+        html: rendered.html,
+    }
+}
+
+pub fn parse_log_file(id: str, raw: str, brain_assets: Map<str, str>) -> LogEntry fails { ContentError } {
+    let (fm, body) = split_frontmatter(raw)
+    let (doc, root) = parse_yaml_root(id, fm)?
+    let title = yaml_str_opt(doc, root, "title") ?? ""
+    if title.is_empty() { fail ContentError { message: "log ${id}: missing title" } }
+    let date_raw = yaml_str_opt(doc, root, "date") ?? ""
+    let .Some(date) = parse_date(date_raw) else {
+        fail ContentError { message: "log ${id}: invalid date '${date_raw}'" }
+    }
+    let project = yaml_str_opt(doc, root, "project") ?? ""
+    if project.is_empty() { fail ContentError { message: "log ${id}: missing project" } }
+    let summary = yaml_str_opt(doc, root, "summary") ?? ""
+    let rendered = render_markdown(body, brain_assets)
+    LogEntry {
+        id: id.clone(),
+        title,
+        date,
+        project,
+        summary,
+        body,
+        html: rendered.html,
+    }
+}
+
+pub fn parse_now_file(raw: str, brain_assets: Map<str, str>) -> NowDoc fails { ContentError } {
+    let (fm, body) = split_frontmatter(raw)
+    let (doc, root) = parse_yaml_root("now", fm)?
+    let updated_raw = yaml_str_opt(doc, root, "updated") ?? ""
+    let .Some(updated) = parse_date(updated_raw) else {
+        fail ContentError { message: "now.md: invalid updated '${updated_raw}'" }
+    }
+    let rendered = render_markdown(body, brain_assets)
+    NowDoc {
+        updated,
+        body,
+        html: rendered.html,
+    }
+}
+
+// ── Filesystem content discovery ─────────────────────────────────────────────
+
+priv fn walk_md_files(dir: str, prefix: str, mut out: Vec<(str, str)>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if !std.sys.Fs.exists(dir)? { return }
+    let entries = std.sys.Fs.list(dir)?
+    entries.sort_by { a, b => cmp_str_asc(a.name, b.name) }
+    for i in 0..entries.len() {
+        let e = entries[i]
+        if e.name == "." || e.name == ".." { continue }
+        let full = std.path.join(dir, e.name)
+        let rel = if prefix.is_empty() { e.name.clone() } else { "${prefix}/${e.name}" }
+        match e.kind {
+            .Dir => walk_md_files(full, rel, mut out)?,
+            .File => {
+                if e.name.ends_with(".md") {
+                    let id = rel[0u64..(rel.len() - 3u64)].clone()
+                    out.push((id, full))
+                }
+            }
+            _ => (),
+        }
+    }
+}
+
+pub fn register_brain_assets(
+    mut site: web.build.Site,
+    root_dir: str,
+) -> Map<str, str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let map = Map.new<str, str>()
+    let brain_dir = std.path.join(root_dir, "src/assets/brain")
+    if !std.sys.Fs.exists(brain_dir)? { return map }
+    let entries = std.sys.Fs.list(brain_dir)?
+    entries.sort_by { a, b => cmp_str_asc(a.name, b.name) }
+    for i in 0..entries.len() {
+        let e = entries[i]
+        if !(e.kind is .File) { continue }
+        if e.name.starts_with(".") { continue }
+        let full = std.path.join(brain_dir, e.name)
+        let url = site.add_asset(e.name, full)?
+        map.insert(e.name.clone(), url)
+    }
+    map
+}
+
+priv fn read_utf8_file(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, ContentError } {
+    let text = std.sys.Fs.read_text(path) catch {
+        std.Malformed { .. } => fail ContentError { message: "${path}: invalid UTF-8" },
+        e => fail e,
+    }
+    text
+}
+
+pub fn load_site_data(
+    root_dir: str,
+    brain_assets: Map<str, str>,
+) -> SiteData needs { std.sys.Fs } fails { std.sys.IoError, ContentError } {
+    // 1. Posts (skip draft: true)
+    let post_files: Vec<(str, str)> = []
+    walk_md_files(std.path.join(root_dir, "src/content/posts"), "", mut post_files)?
+    let posts: Vec<Post> = []
+    for i in 0..post_files.len() {
+        let (id, path) = post_files[i]
+        let raw = read_utf8_file(path)?
+        let post = parse_post_file(id, raw, brain_assets)?
+        if !post.draft {
+            posts.push(post)
+        }
+    }
+    let posts_by_date = sort_post_indices_by_date_desc(posts)
+    let posts_by_lastmod = sort_post_indices_by_lastmod_desc(posts)
+
+    // 2. Projects
+    let proj_files: Vec<(str, str)> = []
+    walk_md_files(std.path.join(root_dir, "src/content/projects"), "", mut proj_files)?
+    let projects: Vec<Project> = []
+    for i in 0..proj_files.len() {
+        let (id, path) = proj_files[i]
+        let raw = read_utf8_file(path)?
+        projects.push(parse_project_file(id, raw, brain_assets)?)
+    }
+    sort_projects(mut projects)
+
+    let project_titles = Map.new<str, str>()
+    for i in 0..projects.len() {
+        project_titles.insert(projects[i].id.clone(), projects[i].title.clone())
+    }
+
+    // 3. Logs (verify every log's project exists)
+    let log_files: Vec<(str, str)> = []
+    walk_md_files(std.path.join(root_dir, "src/content/logs"), "", mut log_files)?
+    let logs: Vec<LogEntry> = []
+    for i in 0..log_files.len() {
+        let (id, path) = log_files[i]
+        let raw = read_utf8_file(path)?
+        let log = parse_log_file(id, raw, brain_assets)?
+        if !project_titles.contains(log.project) {
+            fail ContentError { message: "log ${log.id}: project \"${log.project}\" has no card in src/content/projects" }
+        }
+        logs.push(log)
+    }
+    sort_logs(mut logs)
+
+    // 4. Now
+    let now_raw = read_utf8_file(std.path.join(root_dir, "src/content/now.md"))?
+    let now = parse_now_file(now_raw, brain_assets)?
+
+    // 5. Taxonomies
+    let project_topics = group_taxonomy_indices(posts, posts_by_lastmod) { p => p.project_topics }
+    let workshop_topics = group_taxonomy_indices(posts, posts_by_lastmod) { p => p.workshop_topics }
+    let adventure_topics = group_taxonomy_indices(posts, posts_by_date) { p => p.adventure_topics }
+    let tags = group_taxonomy_indices(posts, posts_by_lastmod) { p => p.tags }
+    let tag_cloud = build_tag_cloud(tags)
+
+    SiteData {
+        posts,
+        posts_by_date,
+        posts_by_lastmod,
+        projects,
+        logs,
+        now,
+        project_topics,
+        workshop_topics,
+        adventure_topics,
+        tags,
+        tag_cloud,
+        project_titles,
+    }
+}

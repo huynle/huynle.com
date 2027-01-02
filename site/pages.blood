@@ -1,0 +1,1068 @@
+namespace huynle_site
+
+priv fn add_home_page(mut site: web.build.Site, data: SiteData, css_url: str) {
+    let active_idx: Vec<u64> = []
+    for i in 0..data.projects.len() {
+        if data.projects[i].status is .Active { active_idx.push(i) }
+    }
+    let featured_idx = if !active_idx.is_empty() {
+        active_idx
+    } else {
+        let all: Vec<u64> = []
+        for i in 0..data.projects.len() { all.push(i) }
+        all
+    }
+    let latest_edits: Vec<u64> = []
+    for i in 0..data.posts_by_lastmod.len() {
+        let pi = data.posts_by_lastmod[i]
+        if !data.posts[pi].archived {
+            latest_edits.push(pi)
+            if latest_edits.len() >= 10u64 { break }
+        }
+    }
+    let latest_updates: Vec<u64> = []
+    let log_lim = if data.logs.len() < 5u64 { data.logs.len() } else { 5u64 }
+    for i in 0..log_lim { latest_updates.push(i) }
+
+    add_site_page(mut site, "/", css_url, PageMeta {}) { v =>
+        render_shell(data, "/", mut v) { v =>
+            v.section(class: "hero") { v =>
+                v.attr("aria-labelledby", "intro")
+                v.div(class: "wrap") { v =>
+                    v.p(class: "kicker mono") { v => v.text("HUY LE /") }
+                    v.h1(id: "intro", class: "hero__title") { v =>
+                        v.text("Welcome to my ")
+                        v.el("em") { v => v.text("blog") }
+                        v.text("!")
+                    }
+                    v.div(class: "hero__intro") { v =>
+                        v.p { v =>
+                            v.text("Here, you’ll find posts on lessons I’ve learned, the things I find interesting, and what I am working on. Although I am not much of a writer (really, it takes me a very long time to put together a post), it is an attempt to track my thoughts and share learnings through the years.")
+                        }
+                        v.p { v =>
+                            v.text("Although my interest is wide, you will most likely find content regarding ")
+                            v.el("strong") { v => v.text("software") }
+                            v.text(" and ")
+                            v.el("strong") { v => v.text("hardware development") }
+                            v.text(" on this blog.")
+                        }
+                        v.p { v =>
+                            v.text("Feel free to scan around! If there is anything that may interest you, or if you have any questions, please feel free to reach out to me. Wanna know more about me? ")
+                            v.link("/about/") { v => v.text("Find out a little more here.") }
+                        }
+                    }
+                }
+            }
+
+            v.section(class: "wrap section") { v =>
+                v.attr("aria-labelledby", "now-title")
+                draw_section_label(SectionLabel { n: "01", label: "Now", id: "now-title", href: "/now/", link_label: "More" }, mut v)
+                v.div(class: "section__body") { v =>
+                    v.div(class: "prose prose--lead") { v => v.html(web.Html.trusted(data.now.html)) }
+                    v.p(class: "meta mono muted") { v =>
+                        v.text("updated ")
+                        draw_formatted_date(data.now.updated, mut v)
+                    }
+                }
+            }
+
+            v.section(class: "wrap section") { v =>
+                v.attr("aria-labelledby", "active-projects-title")
+                draw_section_label(SectionLabel { n: "02", label: "Active Projects", id: "active-projects-title", href: "/projects/", link_label: "All projects" }, mut v)
+                v.div(class: "section__body") { v =>
+                    v.p(class: "section__sub mono muted") { v => v.text("Showing current active projects & topic notebooks") }
+                    draw_project_list(data.projects, featured_idx, mut v)
+                    v.div(class: "topic-bar", label: "Project and workshop topics") { v =>
+                        for i in 0..data.project_topics.len() {
+                            let t = data.project_topics[i]
+                            v.link("/projects/${t.slug}/", class: "topic-pill mono") { v =>
+                                v.text("${t.name} ")
+                                v.span(class: "muted") { v => v.text("(${t.post_indices.len()})") }
+                            }
+                        }
+                        for i in 0..data.workshop_topics.len() {
+                            let t = data.workshop_topics[i]
+                            v.link("/workshop/${t.slug}/", class: "topic-pill mono") { v =>
+                                v.text("${t.name} ")
+                                v.span(class: "muted") { v => v.text("(${t.post_indices.len()})") }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if !latest_updates.is_empty() {
+                v.section(class: "wrap section") { v =>
+                    v.attr("aria-labelledby", "latest-updates-title")
+                    draw_section_label(SectionLabel { n: "03", label: "Latest Updates", id: "latest-updates-title", href: "/log/", link_label: "Full log" }, mut v)
+                    v.div(class: "section__body") { v =>
+                        v.p(class: "section__sub mono muted") { v => v.text("Short progress notes from active projects") }
+                        draw_log_list(data.logs, latest_updates, data.project_titles, mut v)
+                    }
+                }
+            }
+
+            v.section(class: "wrap section") { v =>
+                v.attr("aria-labelledby", "latest-edits-title")
+                draw_section_label(SectionLabel { n: "03", label: "Latest Edits", id: "latest-edits-title", href: "/posts/", link_label: "All posts" }, mut v)
+                v.div(class: "section__body") { v =>
+                    v.p(class: "section__sub mono muted") { v => v.text("Showing last edited date") }
+                    if !latest_edits.is_empty() {
+                        draw_post_list(
+                            data.posts,
+                            latest_edits,
+                            PostListOptions { show_summary: true, show_tags: true, show_read_more: true, use_lastmod: true },
+                            mut v,
+                        )
+                    } else {
+                        v.p(class: "muted") { v => v.text("Nothing published yet.") }
+                    }
+                    v.p(class: "section__foot mono") { v =>
+                        v.link("/posts/") { v => v.text("Browse all ${data.posts_by_lastmod.len()} posts →") }
+                        v.span(class: "sep", decorative: true) { v => v.text("·") }
+                        v.link("/archive/") { v => v.text("Full archive →") }
+                    }
+                }
+            }
+
+            v.section(class: "wrap section") { v =>
+                v.attr("aria-labelledby", "tags-title")
+                draw_section_label(SectionLabel { n: "04", label: "Tags", id: "tags-title", href: "/tags/", link_label: "All tags" }, mut v)
+                v.div(class: "section__body") { v =>
+                    draw_tag_cloud(data.tag_cloud, mut v)
+                }
+            }
+        }
+    }
+}
+
+priv fn add_about_page(mut site: web.build.Site, data: SiteData, css_url: str) {
+    add_site_page(mut site, "/about/", css_url, PageMeta {
+        title: "About",
+        description: "About Huy Le — believer, learner, and builder of hardware and software.",
+    }) { v =>
+        render_shell(data, "/about/", mut v) { v =>
+            v.header(class: "wrap page-head") { v =>
+                v.p(class: "kicker mono") { v => v.text("About") }
+                v.h1(class: "page-head__title") { v => v.text("About") }
+            }
+            v.section(class: "wrap section", label: "About Huy Le") { v =>
+                v.div(class: "section__body section__body--full prose prose--lead") { v =>
+                    v.p { v =>
+                        v.text("I am a believer and a learner. I have a growing family and am grateful for it — we have one little girl and another coming! In my past life, I spent my days guiding our youth groups, and through that, I have come to find God an integral part of my life. He is the source for my energy, joy and peace.")
+                    }
+                    v.p { v =>
+                        v.text("Other things that excite me is the world we live in. It is full of things to learn and share. I am not afraid to admit what I don’t know and I get excited to learn from my mistakes; albeit rather imperfectly, I am trying each day.")
+                    }
+                    v.p { v => v.text("Here is a small wish-list of things that I want to get good at:") }
+                    v.ul { v =>
+                        v.li { v => v.text("Deeper knowledge of my faith") }
+                        v.li { v => v.text("Open-source software and development") }
+                        v.li { v => v.text("Microcontrollers, PX4, ROS") }
+                        v.li { v => v.text("A little woodworking here and there") }
+                    }
+                    v.p { v =>
+                        v.text("By no means is this comprehensive, but these are some of the things that are running through my mind as of ")
+                        v.el("strong") { v => v.text("10/24/2022") }
+                        v.text(". It will inevitably change over time!")
+                    }
+                    v.p { v =>
+                        v.text("Other than that, I finished school, have a growing family, work my daily job, renovate our house for the little ones to run around, and dive into my wish-list in my down-time.")
+                    }
+                    v.p { v => v.text("This blog was created to keep track of all my learnings, thoughts, and ideas.") }
+                    v.leaf("hr")
+                    v.p(class: "mono muted") { v =>
+                        v.text("See what I’m up to right ")
+                        v.link("/now/") { v => v.text("Now") }
+                        v.text(", browse ")
+                        v.link("/projects/") { v => v.text("Projects") }
+                        v.text(" and ")
+                        v.link("/posts/") { v => v.text("Posts") }
+                        v.text(", or find code on ")
+                        v.link(GITHUB_URL) { v => v.attr("rel", "me"); v.text("GitHub") }
+                        v.text(".")
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn add_now_page(mut site: web.build.Site, data: SiteData, css_url: str) {
+    add_site_page(mut site, "/now/", css_url, PageMeta {
+        title: "Now",
+        description: "What Huy Le is focused on right now.",
+    }) { v =>
+        render_shell(data, "/now/", mut v) { v =>
+            v.header(class: "wrap page-head") { v =>
+                v.p(class: "kicker mono") { v =>
+                    v.text("Now · updated ")
+                    draw_formatted_date(data.now.updated, mut v)
+                }
+                v.h1(class: "page-head__title") { v => v.text("Now") }
+                v.p(class: "page-head__lede") { v =>
+                    v.text("A short snapshot of what I'm focused on, in the spirit of ")
+                    v.link("https://nownownow.com/about") { v => v.text("now pages") }
+                    v.text(".")
+                }
+            }
+            v.section(class: "wrap section", label: "Snapshot") { v =>
+                v.div(class: "section__body section__body--full prose prose--lead") { v =>
+                    v.html(web.Html.trusted(data.now.html))
+                }
+            }
+        }
+    }
+}
+
+priv fn add_archive_page(mut site: web.build.Site, data: SiteData, css_url: str) {
+    let archived_idx: Vec<u64> = []
+    for i in 0..data.posts_by_lastmod.len() {
+        let pi = data.posts_by_lastmod[i]
+        if data.posts[pi].archived { archived_idx.push(pi) }
+    }
+    let by_year = group_by_year_indices(data.posts, data.posts_by_date)
+
+    add_site_page(mut site, "/archive/", css_url, PageMeta {
+        title: "Archive",
+        description: "Chronological archive and retired notes from huynle.com.",
+    }) { v =>
+        render_shell(data, "/archive/", mut v) { v =>
+            v.header(class: "wrap page-head") { v =>
+                v.p(class: "kicker mono") { v => v.text("Archive") }
+                v.h1(class: "page-head__title") { v => v.text("Archive") }
+                v.p(class: "page-head__lede") { v =>
+                    v.text("${data.posts_by_date.len()} published entries across ${by_year.len()} years, plus outdated notes kept for historical reference.")
+                }
+            }
+            if !archived_idx.is_empty() {
+                v.section(class: "wrap section") { v =>
+                    v.attr("aria-labelledby", "retired-notes")
+                    draw_section_label(SectionLabel { n: pad2(archived_idx.len()), label: "Archived / Outdated", id: "retired-notes" }, mut v)
+                    v.div(class: "section__body") { v =>
+                        draw_post_list(data.posts, archived_idx, PostListOptions { show_summary: true }, mut v)
+                    }
+                }
+            }
+            for yi in 0..by_year.len() {
+                let yg = by_year[yi]
+                let cnt = yg.post_indices.len()
+                let noun = if cnt == 1u64 { "entry" } else { "entries" }
+                v.section(class: "wrap section") { v =>
+                    v.attr("aria-labelledby", "year-${yg.year}")
+                    draw_section_label(SectionLabel { n: "${yg.year}", label: "${cnt} ${noun}", id: "year-${yg.year}" }, mut v)
+                    v.div(class: "section__body") { v =>
+                        draw_post_list(data.posts, yg.post_indices, PostListOptions {}, mut v)
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn add_search_page(mut site: web.build.Site, data: SiteData, css_url: str) {
+    add_site_page(mut site, "/search/", css_url, PageMeta {
+        title: "Search",
+        description: "Search all posts, wiki notes, workshop guides, and projects on huynle.com.",
+    }) { v =>
+        render_shell(data, "/search/", mut v) { v =>
+            v.section(class: "wrap page-head") { v =>
+                v.p(class: "kicker mono") { v => v.text("Site index") }
+                v.h1(class: "page-head__title") { v => v.text("Search") }
+                v.p(class: "page-head__lede") { v =>
+                    v.text("Filter posts, wiki notes, workshop logs, adventures, and tags. Tip: press ")
+                    v.el("kbd") { v => v.text("/") }
+                    v.text(" or ")
+                    v.el("kbd") { v => v.text("⌘K") }
+                    v.text(" from any page.")
+                }
+            }
+            v.section(class: "wrap section") { v =>
+                v.div(class: "search-page__form") { v =>
+                    v.el("svg", class: "search-modal__icon", decorative: true) { v =>
+                        v.attr("viewBox", "0 0 24 24")
+                        v.attr("fill", "none")
+                        v.attr("stroke", "currentColor")
+                        v.attr("stroke-width", "2")
+                        v.attr("stroke-linecap", "round")
+                        v.attr("stroke-linejoin", "round")
+                        v.el("circle") { v => v.attr("cx", "11"); v.attr("cy", "11"); v.attr("r", "8") }
+                        v.el("path") { v => v.attr("d", "m21 21-4.3-4.3") }
+                    }
+                    v.el("input", id: "search-page-input", class: "search-page__input", label: "Search site", autofocus: true) { v =>
+                        v.attr("type", "search")
+                        v.attr("placeholder", "Type to search (e.g. klipper, homelab, zion, ft-857d)…")
+                        v.attr("autocomplete", "off")
+                    }
+                }
+                v.p(id: "search-page-status", class: "search-page__status") { v =>
+                    v.attr("aria-live", "polite")
+                    v.text("Loading index…")
+                }
+                v.ul(id: "search-page-results", class: "search-page__results") { _ => () }
+                v.el("noscript") { v =>
+                    v.p(class: "muted") { v =>
+                        v.text("Search requires JavaScript. You can still browse everything via the ")
+                        v.link("/archive/") { v => v.text("Archive") }
+                        v.text(", ")
+                        v.link("/tags/") { v => v.text("Tags") }
+                        v.text(", or ")
+                        v.link("/wiki/") { v => v.text("Wiki") }
+                        v.text(".")
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn add_not_found_page(mut site: web.build.Site, data: SiteData, css_url: str) {
+    add_site_page(mut site, "/404.html", css_url, PageMeta {
+        title: "Not found",
+        description: "This page does not exist.",
+        noindex: true,
+    }) { v =>
+        render_shell(data, "/404.html", mut v) { v =>
+            v.header(class: "wrap page-head page-head--404") { v =>
+                v.p(class: "kicker mono") { v => v.text("Error 404") }
+                v.h1(class: "page-head__title") { v => v.text("Page not found.") }
+                v.p(class: "page-head__lede") { v =>
+                    v.text("The site was rebuilt from scratch in 2026 and older pages were not carried over. Try the ")
+                    v.link("/") { v => v.text("front page") }
+                    v.text(", the ")
+                    v.link("/posts/") { v => v.text("writing archive") }
+                    v.text(", or the ")
+                    v.link("/projects/") { v => v.text("project index") }
+                    v.text(".")
+                }
+            }
+        }
+    }
+}
+
+priv fn add_posts_pages(mut site: web.build.Site, data: SiteData, css_url: str) {
+    add_site_page(mut site, "/posts/", css_url, PageMeta {
+        title: "Posts",
+        description: "All posts, project notes, workshop logs, wiki references, and adventures by Huy Le.",
+    }) { v =>
+        render_shell(data, "/posts/", mut v) { v =>
+            v.header(class: "wrap page-head") { v =>
+                v.p(class: "kicker mono") { v => v.text("Posts") }
+                v.h1(class: "page-head__title") { v => v.text("Posts") }
+                v.p(class: "page-head__lede") { v =>
+                    v.text("Notes and write-ups from the bench, workshop, terminal, and trail — ordered by last edited date. Also available as ")
+                    v.link("/rss.xml") { v => v.text("RSS") }
+                    v.text(" or chronologically in the ")
+                    v.link("/archive/") { v => v.text("Archive") }
+                    v.text(".")
+                }
+                v.div(class: "topic-bar", label: "Browse by section") { v =>
+                    v.link("/projects/", class: "topic-pill mono") { v => v.text("Projects") }
+                    v.link("/workshop/", class: "topic-pill mono") { v => v.text("Workshop") }
+                    v.link("/adventures/", class: "topic-pill mono") { v => v.text("Adventures") }
+                    v.link("/wiki/", class: "topic-pill mono") { v => v.text("Wiki") }
+                    v.link("/tags/", class: "topic-pill mono") { v => v.text("Tags") }
+                    v.link("/archive/", class: "topic-pill mono") { v => v.text("Archive") }
+                }
+            }
+            v.section(class: "wrap section") { v =>
+                v.attr("aria-labelledby", "all-posts")
+                draw_section_label(SectionLabel { n: pad2(data.posts_by_lastmod.len()), label: "All entries", id: "all-posts" }, mut v)
+                v.div(class: "section__body") { v =>
+                    draw_post_list(
+                        data.posts,
+                        data.posts_by_lastmod,
+                        PostListOptions { show_summary: true, show_tags: true, use_lastmod: true },
+                        mut v,
+                    )
+                }
+            }
+        }
+    }
+
+    for pi in 0..data.posts.len() {
+        let post = data.posts[pi]
+        let route = "/posts/${post.id}/"
+        let adj = get_adjacent_post_indices(data.posts, data.posts_by_date, pi)
+        let mins = reading_time(post.body)
+        let has_toc = post.headings.len() >= 3u64
+        let crumb = post_section_crumb(post)
+        let has_distinct_lastmod = match post.lastmod {
+            .Some(lm) => lm.iso() != post.date.iso(),
+            .None => false,
+        }
+        let has_meta_tags = !post.project_topics.is_empty()
+            || !post.workshop_topics.is_empty()
+            || !post.adventure_topics.is_empty()
+            || !post.tags.is_empty()
+        let layout_cls = if has_toc { "article__layout article__layout--with-toc" } else { "article__layout" }
+
+        add_site_page(mut site, route, css_url, PageMeta {
+            title: post.title.clone(),
+            description: post.summary.clone(),
+            og_type: "article",
+        }) { v =>
+            render_shell(data, route, mut v) { v =>
+                v.el("article", class: "wrap article") { v =>
+                    v.div(class: layout_cls) { v =>
+                        v.div(class: "article__main") { v =>
+                            v.header(class: "article__head") { v =>
+                                v.p(class: "kicker mono") { v =>
+                                    v.link(crumb.href) { v => v.text(crumb.label) }
+                                    v.text(" ")
+                                    v.span(class: "sep", decorative: true) { v => v.text("/") }
+                                    v.text(" ")
+                                    draw_formatted_date(post.date, mut v)
+                                    if has_distinct_lastmod {
+                                        if post.lastmod is .Some(lm) {
+                                            v.text(" ")
+                                            v.span(class: "sep", decorative: true) { v => v.text("·") }
+                                            v.text(" edited ")
+                                            draw_formatted_date(lm, mut v)
+                                        }
+                                    }
+                                    v.text(" ")
+                                    v.span(class: "sep", decorative: true) { v => v.text("·") }
+                                    v.text(" ${mins} min read")
+                                }
+                                v.h1(class: "article__title") { v => v.text(post.title) }
+                                v.p(class: "article__dek") { v => v.text(post.summary) }
+                                if post.archived {
+                                    v.p(class: "notice mono", role: "note") { v =>
+                                        v.text("Archived note — kept for reference; some details may be outdated.")
+                                    }
+                                }
+                                if has_meta_tags {
+                                    v.ul(class: "tags", label: "Topics and tags") { v =>
+                                        for i in 0..post.project_topics.len() {
+                                            let topic = post.project_topics[i]
+                                            v.li { v =>
+                                                v.link("/projects/${slugify_topic(topic)}/", class: "tag tag--topic") { v =>
+                                                    v.text("projects/${topic}")
+                                                }
+                                            }
+                                        }
+                                        for i in 0..post.workshop_topics.len() {
+                                            let topic = post.workshop_topics[i]
+                                            v.li { v =>
+                                                v.link("/workshop/${slugify_topic(topic)}/", class: "tag tag--topic") { v =>
+                                                    v.text("workshop/${topic}")
+                                                }
+                                            }
+                                        }
+                                        for i in 0..post.adventure_topics.len() {
+                                            let topic = post.adventure_topics[i]
+                                            v.li { v =>
+                                                v.link("/adventures/${slugify_topic(topic)}/", class: "tag tag--topic") { v =>
+                                                    v.text("adventures/${topic}")
+                                                }
+                                            }
+                                        }
+                                        for i in 0..post.tags.len() {
+                                            let t = post.tags[i]
+                                            v.li { v =>
+                                                v.link("/tags/${slugify_topic(t)}/", class: "tag tag--link") { v =>
+                                                    v.text("#${t}")
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            draw_toc(post.headings, true, mut v)
+
+                            v.div(class: "prose article__body") { v =>
+                                v.html(web.Html.trusted(post.html))
+                            }
+
+                            if adj.prev is .Some(_) || adj.next is .Some(_) {
+                                v.nav(class: "article__pager", label: "Adjacent posts") { v =>
+                                    match adj.prev {
+                                        .Some(prev_i) => {
+                                            let prev = data.posts[prev_i]
+                                            v.link("/posts/${prev.id}/", class: "pager-card pager-card--prev") { v =>
+                                                v.span(class: "pager-card__dir") { v =>
+                                                    v.el("img", class: "pager-card__icon") { v =>
+                                                        v.attr("src", "/img/back.svg")
+                                                        v.attr("alt", "")
+                                                        v.attr("width", "12")
+                                                        v.attr("height", "12")
+                                                    }
+                                                    v.text(" Older")
+                                                }
+                                                v.span(class: "pager-card__title") { v => v.text(prev.title) }
+                                            }
+                                        }
+                                        .None => {
+                                            v.div(decorative: true) { _ => () }
+                                        }
+                                    }
+                                    if adj.next is .Some(next_i) {
+                                        let next = data.posts[next_i]
+                                        v.link("/posts/${next.id}/", class: "pager-card pager-card--next") { v =>
+                                            v.span(class: "pager-card__dir") { v =>
+                                                v.text("Newer ")
+                                                v.el("img", class: "pager-card__icon") { v =>
+                                                    v.attr("src", "/img/next.svg")
+                                                    v.attr("alt", "")
+                                                    v.attr("width", "12")
+                                                    v.attr("height", "12")
+                                                }
+                                            }
+                                            v.span(class: "pager-card__title") { v => v.text(next.title) }
+                                        }
+                                    }
+                                }
+                            }
+
+                            v.footer(class: "article__foot mono") { v =>
+                                v.link(crumb.href) { v =>
+                                    v.span(decorative: true) { v => v.text("←") }
+                                    v.text(" All ${std.text.lower(crumb.label)}")
+                                }
+                                v.link("/posts/") { v => v.text("All posts") }
+                                v.link("/rss.xml") { v => v.text("RSS") }
+                            }
+                        }
+
+                        draw_toc(post.headings, false, mut v)
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn add_projects_pages(mut site: web.build.Site, data: SiteData, css_url: str) {
+    let n_active: u64 = 0u64
+    let n_paused: u64 = 0u64
+    let n_shipped: u64 = 0u64
+    let all_proj_idx: Vec<u64> = []
+    let proj_slugs = Set.new<str>()
+    for i in 0..data.projects.len() {
+        all_proj_idx.push(i)
+        let _ = proj_slugs.insert(data.projects[i].id.clone())
+        match data.projects[i].status {
+            .Active => n_active += 1u64,
+            .Paused => n_paused += 1u64,
+            .Shipped => n_shipped += 1u64,
+        }
+    }
+
+    add_site_page(mut site, "/projects/", css_url, PageMeta {
+        title: "Projects",
+        description: "Hardware and software projects by Huy Le — active bench projects and topic notebooks.",
+    }) { v =>
+        render_shell(data, "/projects/", mut v) { v =>
+            v.header(class: "wrap page-head") { v =>
+                v.p(class: "kicker mono") { v => v.text("Projects") }
+                v.h1(class: "page-head__title") { v => v.text("Projects") }
+                v.p(class: "page-head__lede") { v =>
+                    v.text("What’s on the bench and archived project notebooks. ")
+                    v.span(class: "mono muted") { v =>
+                        v.text("${n_active} active · ${n_paused} paused · ${n_shipped} shipped")
+                    }
+                }
+                v.div(class: "topic-bar", label: "Project topics") { v =>
+                    for i in 0..data.project_topics.len() {
+                        let t = data.project_topics[i]
+                        v.link("/projects/${t.slug}/", class: "topic-pill mono") { v =>
+                            v.text("${t.name} ")
+                            v.span(class: "muted") { v => v.text("(${t.post_indices.len()})") }
+                        }
+                    }
+                }
+            }
+            v.section(class: "wrap section") { v =>
+                v.attr("aria-labelledby", "project-index")
+                draw_section_label(SectionLabel { n: "01", label: "Active & tracked", id: "project-index" }, mut v)
+                v.div(class: "section__body") { v =>
+                    draw_project_list(data.projects, all_proj_idx, mut v)
+                }
+            }
+            for ti in 0..data.project_topics.len() {
+                let topic = data.project_topics[ti]
+                let cnt = topic.post_indices.len()
+                let noun = if cnt == 1u64 { "note" } else { "notes" }
+                v.section(class: "wrap section") { v =>
+                    v.attr("aria-labelledby", "topic-${topic.slug}")
+                    draw_section_label(SectionLabel {
+                        n: pad2(ti + 2u64),
+                        label: topic.name.clone(),
+                        id: "topic-${topic.slug}",
+                        href: "/projects/${topic.slug}/",
+                        link_label: "${cnt} ${noun}",
+                    }, mut v)
+                    v.div(class: "section__body") { v =>
+                        draw_post_list(
+                            data.posts,
+                            topic.post_indices,
+                            PostListOptions { show_summary: true, use_lastmod: true },
+                            mut v,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    for i in 0..data.projects.len() {
+        let proj = data.projects[i]
+        let route = "/projects/${proj.id}/"
+        let proj_logs: Vec<u64> = []
+        for li in 0..data.logs.len() {
+            if data.logs[li].project == proj.id { proj_logs.push(li) }
+        }
+        add_site_page(mut site, route, css_url, PageMeta {
+            title: proj.title.clone(),
+            description: proj.summary.clone(),
+            og_type: "article",
+        }) { v =>
+            render_shell(data, route, mut v) { v =>
+                v.el("article", class: "wrap article") { v =>
+                    v.header(class: "article__head") { v =>
+                        v.p(class: "kicker mono") { v =>
+                            v.link("/projects/") { v => v.text("Projects") }
+                            v.text(" ")
+                            v.span(class: "sep", decorative: true) { v => v.text("/") }
+                            v.text(" ")
+                            draw_status(proj.status, mut v)
+                            v.text(" ")
+                            v.span(class: "sep", decorative: true) { v => v.text("·") }
+                            v.text(" updated ")
+                            draw_formatted_date(proj.updated, mut v)
+                        }
+                        v.h1(class: "article__title") { v => v.text(proj.title) }
+                        v.p(class: "article__dek") { v => v.text(proj.summary) }
+                    }
+                    v.div(class: "prose article__body") { v =>
+                        v.html(web.Html.trusted(proj.html))
+                    }
+                    if !proj.links.is_empty() {
+                        v.section(class: "links") { v =>
+                            v.attr("aria-labelledby", "links-title")
+                            v.h2(id: "links-title", class: "kicker mono") { v => v.text("Links") }
+                            v.ul(class: "link-list") { v =>
+                                for li in 0..proj.links.len() {
+                                    let lnk = proj.links[li]
+                                    v.li { v =>
+                                        v.link(lnk.url) { v =>
+                                            v.text("${lnk.label} ")
+                                            v.span(decorative: true) { v => v.text("↗") }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if !proj_logs.is_empty() {
+                        v.section(class: "updates") { v =>
+                            v.attr("aria-labelledby", "updates-title")
+                            v.h2(id: "updates-title", class: "kicker mono") { v =>
+                                v.text("Updates ")
+                                v.span(class: "muted") { v => v.text("(${proj_logs.len()})") }
+                            }
+                            draw_log_timeline(data.logs, proj_logs, data.project_titles, false, 3u8, mut v)
+                        }
+                    }
+                    v.footer(class: "article__foot mono") { v =>
+                        v.link("/projects/") { v =>
+                            v.span(decorative: true) { v => v.text("←") }
+                            v.text(" All projects")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    for ti in 0..data.project_topics.len() {
+        let topic = data.project_topics[ti]
+        if proj_slugs.contains(topic.slug) { continue }
+        let route = "/projects/${topic.slug}/"
+        let cnt = topic.post_indices.len()
+        let noun = if cnt == 1u64 { "note" } else { "notes" }
+        add_site_page(mut site, route, css_url, PageMeta {
+            title: "${topic.name} · Projects",
+            description: "Project notes and write-ups tagged under ${topic.name}.",
+        }) { v =>
+            render_shell(data, route, mut v) { v =>
+                v.header(class: "wrap page-head") { v =>
+                    v.p(class: "kicker mono") { v =>
+                        v.link("/projects/") { v => v.text("Projects") }
+                        v.text(" ")
+                        v.span(class: "sep", decorative: true) { v => v.text("/") }
+                        v.text(" ${topic.name}")
+                    }
+                    v.h1(class: "page-head__title") { v => v.text(topic.name) }
+                    v.p(class: "page-head__lede") { v =>
+                        v.text("${cnt} ${noun} filed under ${topic.name}.")
+                    }
+                }
+                v.section(class: "wrap section") { v =>
+                    v.attr("aria-labelledby", "topic-posts")
+                    draw_section_label(SectionLabel { n: pad2(cnt), label: "Entries", id: "topic-posts" }, mut v)
+                    v.div(class: "section__body") { v =>
+                        draw_post_list(
+                            data.posts,
+                            topic.post_indices,
+                            PostListOptions { show_summary: true, show_tags: true, use_lastmod: true },
+                            mut v,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn add_log_pages(mut site: web.build.Site, data: SiteData, css_url: str) {
+    let all_log_idx: Vec<u64> = []
+    for i in 0..data.logs.len() { all_log_idx.push(i) }
+    add_site_page(mut site, "/log/", css_url, PageMeta {
+        title: "Log",
+        description: "Short, dated progress updates from the projects Huy Le is building.",
+    }) { v =>
+        render_shell(data, "/log/", mut v) { v =>
+            v.header(class: "wrap page-head") { v =>
+                v.p(class: "kicker mono") { v => v.text("Log") }
+                v.h1(class: "page-head__title") { v => v.text("Log") }
+                v.p(class: "page-head__lede") { v =>
+                    v.text("Short progress updates from the ")
+                    v.link("/projects/") { v => v.text("projects") }
+                    v.text(" I'm building, newest first. Also in the ")
+                    v.link("/rss.xml") { v => v.text("RSS feed") }
+                    v.text(".")
+                }
+            }
+            v.section(class: "wrap section") { v =>
+                v.attr("aria-labelledby", "log-entries")
+                draw_section_label(SectionLabel { n: pad2(data.logs.len()), label: "Updates", id: "log-entries" }, mut v)
+                v.div(class: "section__body") { v =>
+                    if !data.logs.is_empty() {
+                        draw_log_timeline(data.logs, all_log_idx, data.project_titles, true, 2u8, mut v)
+                    } else {
+                        v.p(class: "muted") { v => v.text("No updates yet.") }
+                    }
+                }
+            }
+        }
+    }
+
+    for i in 0..data.logs.len() {
+        let log = data.logs[i]
+        let ptitle = data.project_titles.lookup(log.project) ?? log.project.clone()
+        let route = "/log/${log.id}/"
+        add_site_page(mut site, route, css_url, PageMeta {
+            title: "${log.title} · ${ptitle}",
+            description: log.summary.clone(),
+            og_type: "article",
+        }) { v =>
+            render_shell(data, route, mut v) { v =>
+                v.el("article", class: "wrap article") { v =>
+                    v.header(class: "article__head") { v =>
+                        v.p(class: "kicker mono") { v =>
+                            v.link("/log/") { v => v.text("Log") }
+                            v.text(" ")
+                            v.span(class: "sep", decorative: true) { v => v.text("/") }
+                            v.text(" ")
+                            v.link("/projects/${log.project}/") { v => v.text(ptitle) }
+                            v.text(" ")
+                            v.span(class: "sep", decorative: true) { v => v.text("·") }
+                            v.text(" ")
+                            draw_formatted_date(log.date, mut v)
+                        }
+                        v.h1(class: "article__title") { v => v.text(log.title) }
+                    }
+                    v.div(class: "prose article__body") { v =>
+                        v.html(web.Html.trusted(log.html))
+                    }
+                    v.footer(class: "article__foot mono") { v =>
+                        v.link("/projects/${log.project}/#updates-title") { v =>
+                            v.span(decorative: true) { v => v.text("←") }
+                            v.text(" All ${ptitle} updates")
+                        }
+                        v.link("/log/") { v => v.text("Full log") }
+                        v.link("/rss.xml") { v => v.text("RSS") }
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn add_adventures_pages(mut site: web.build.Site, data: SiteData, css_url: str) {
+    let adv_posts: Vec<u64> = []
+    for i in 0..data.posts_by_date.len() {
+        let pi = data.posts_by_date[i]
+        let p = data.posts[pi]
+        if p.section == "traveling" || !p.adventure_topics.is_empty() {
+            adv_posts.push(pi)
+        }
+    }
+    add_site_page(mut site, "/adventures/", css_url, PageMeta {
+        title: "Adventures",
+        description: "Outdoor trips, national parks, and photography notes by Huy Le.",
+    }) { v =>
+        render_shell(data, "/adventures/", mut v) { v =>
+            v.header(class: "wrap page-head") { v =>
+                v.p(class: "kicker mono") { v => v.text("Adventures") }
+                v.h1(class: "page-head__title") { v => v.text("Adventures") }
+                v.p(class: "page-head__lede") { v =>
+                    v.text("Trips, national parks, mountains, and photography notes from over the years.")
+                }
+                if !data.adventure_topics.is_empty() {
+                    v.div(class: "topic-bar", label: "Adventure topics") { v =>
+                        for i in 0..data.adventure_topics.len() {
+                            let t = data.adventure_topics[i]
+                            v.link("/adventures/${t.slug}/", class: "topic-pill mono") { v =>
+                                v.text("${t.name} ")
+                                v.span(class: "muted") { v => v.text("(${t.post_indices.len()})") }
+                            }
+                        }
+                    }
+                }
+            }
+            v.section(class: "wrap section") { v =>
+                v.attr("aria-labelledby", "adventures-list")
+                draw_section_label(SectionLabel { n: pad2(adv_posts.len()), label: "Stories", id: "adventures-list" }, mut v)
+                v.div(class: "section__body") { v =>
+                    draw_post_list(data.posts, adv_posts, PostListOptions { show_summary: true, show_tags: true }, mut v)
+                }
+            }
+        }
+    }
+
+    for ti in 0..data.adventure_topics.len() {
+        let topic = data.adventure_topics[ti]
+        let route = "/adventures/${topic.slug}/"
+        let cnt = topic.post_indices.len()
+        let noun = if cnt == 1u64 { "post" } else { "posts" }
+        add_site_page(mut site, route, css_url, PageMeta {
+            title: "${topic.name} · Adventures",
+            description: "Adventure posts filed under ${topic.name}.",
+        }) { v =>
+            render_shell(data, route, mut v) { v =>
+                v.header(class: "wrap page-head") { v =>
+                    v.p(class: "kicker mono") { v =>
+                        v.link("/adventures/") { v => v.text("Adventures") }
+                        v.text(" ")
+                        v.span(class: "sep", decorative: true) { v => v.text("/") }
+                        v.text(" ${topic.name}")
+                    }
+                    v.h1(class: "page-head__title") { v => v.text(topic.name) }
+                    v.p(class: "page-head__lede") { v =>
+                        v.text("${cnt} ${noun} in ${topic.name}.")
+                    }
+                }
+                v.section(class: "wrap section") { v =>
+                    v.attr("aria-labelledby", "adv-topic-posts")
+                    draw_section_label(SectionLabel { n: pad2(cnt), label: "Entries", id: "adv-topic-posts" }, mut v)
+                    v.div(class: "section__body") { v =>
+                        draw_post_list(data.posts, topic.post_indices, PostListOptions { show_summary: true, show_tags: true }, mut v)
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn add_workshop_pages(mut site: web.build.Site, data: SiteData, css_url: str) {
+    add_site_page(mut site, "/workshop/", css_url, PageMeta {
+        title: "Workshop",
+        description: "3D printers, K40 laser, CNC, and workshop build logs by Huy Le.",
+    }) { v =>
+        render_shell(data, "/workshop/", mut v) { v =>
+            v.header(class: "wrap page-head") { v =>
+                v.p(class: "kicker mono") { v => v.text("Workshop") }
+                v.h1(class: "page-head__title") { v => v.text("Workshop") }
+                v.p(class: "page-head__lede") { v =>
+                    v.text("Build logs, upgrades, and calibration notes for 3D printers, K40 laser, and CNC machines.")
+                }
+                v.div(class: "topic-bar", label: "Workshop topics") { v =>
+                    for i in 0..data.workshop_topics.len() {
+                        let t = data.workshop_topics[i]
+                        v.link("/workshop/${t.slug}/", class: "topic-pill mono") { v =>
+                            v.text("${t.name} ")
+                            v.span(class: "muted") { v => v.text("(${t.post_indices.len()})") }
+                        }
+                    }
+                }
+            }
+            for ti in 0..data.workshop_topics.len() {
+                let topic = data.workshop_topics[ti]
+                let cnt = topic.post_indices.len()
+                let noun = if cnt == 1u64 { "note" } else { "notes" }
+                v.section(class: "wrap section") { v =>
+                    v.attr("aria-labelledby", "ws-${topic.slug}")
+                    draw_section_label(SectionLabel {
+                        n: pad2(ti + 1u64),
+                        label: topic.name.clone(),
+                        id: "ws-${topic.slug}",
+                        href: "/workshop/${topic.slug}/",
+                        link_label: "${cnt} ${noun}",
+                    }, mut v)
+                    v.div(class: "section__body") { v =>
+                        draw_post_list(
+                            data.posts,
+                            topic.post_indices,
+                            PostListOptions { show_summary: true, use_lastmod: true },
+                            mut v,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    for ti in 0..data.workshop_topics.len() {
+        let topic = data.workshop_topics[ti]
+        let route = "/workshop/${topic.slug}/"
+        let cnt = topic.post_indices.len()
+        let noun = if cnt == 1u64 { "note" } else { "notes" }
+        add_site_page(mut site, route, css_url, PageMeta {
+            title: "${topic.name} · Workshop",
+            description: "Workshop notes filed under ${topic.name}.",
+        }) { v =>
+            render_shell(data, route, mut v) { v =>
+                v.header(class: "wrap page-head") { v =>
+                    v.p(class: "kicker mono") { v =>
+                        v.link("/workshop/") { v => v.text("Workshop") }
+                        v.text(" ")
+                        v.span(class: "sep", decorative: true) { v => v.text("/") }
+                        v.text(" ${topic.name}")
+                    }
+                    v.h1(class: "page-head__title") { v => v.text(topic.name) }
+                    v.p(class: "page-head__lede") { v =>
+                        v.text("${cnt} ${noun} filed under ${topic.name}.")
+                    }
+                }
+                v.section(class: "wrap section") { v =>
+                    v.attr("aria-labelledby", "ws-topic-posts")
+                    draw_section_label(SectionLabel { n: pad2(cnt), label: "Entries", id: "ws-topic-posts" }, mut v)
+                    v.div(class: "section__body") { v =>
+                        draw_post_list(
+                            data.posts,
+                            topic.post_indices,
+                            PostListOptions { show_summary: true, show_tags: true, use_lastmod: true },
+                            mut v,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn add_wiki_page(mut site: web.build.Site, data: SiteData, css_url: str) {
+    let wiki_idx: Vec<u64> = []
+    for i in 0..data.posts_by_lastmod.len() {
+        let pi = data.posts_by_lastmod[i]
+        if data.posts[pi].section == "wiki" { wiki_idx.push(pi) }
+    }
+    add_site_page(mut site, "/wiki/", css_url, PageMeta {
+        title: "Wiki",
+        description: "Public reference notes and Zettelkasten entries on hardware, ham radio, Linux, and git.",
+    }) { v =>
+        render_shell(data, "/wiki/", mut v) { v =>
+            v.header(class: "wrap page-head") { v =>
+                v.p(class: "kicker mono") { v => v.text("Wiki") }
+                v.h1(class: "page-head__title") { v => v.text("Wiki") }
+                v.p(class: "page-head__lede") { v =>
+                    v.text("Living reference notes on lab instruments, ham radio, embedded electronics, Linux, and developer tools — sorted by last edited date.")
+                }
+            }
+            v.section(class: "wrap section") { v =>
+                v.attr("aria-labelledby", "wiki-entries")
+                draw_section_label(SectionLabel { n: pad2(wiki_idx.len()), label: "Notes", id: "wiki-entries" }, mut v)
+                v.div(class: "section__body") { v =>
+                    draw_post_list(
+                        data.posts,
+                        wiki_idx,
+                        PostListOptions { show_summary: true, show_tags: true, use_lastmod: true },
+                        mut v,
+                    )
+                }
+            }
+        }
+    }
+}
+
+priv fn add_tags_pages(mut site: web.build.Site, data: SiteData, css_url: str) {
+    add_site_page(mut site, "/tags/", css_url, PageMeta {
+        title: "Tags",
+        description: "Browse all tags across huynle.com.",
+    }) { v =>
+        render_shell(data, "/tags/", mut v) { v =>
+            v.header(class: "wrap page-head") { v =>
+                v.p(class: "kicker mono") { v => v.text("Tags") }
+                v.h1(class: "page-head__title") { v => v.text("Tags") }
+                v.p(class: "page-head__lede") { v =>
+                    v.text("${data.tag_cloud.len()} tags across projects, workshop logs, wiki notes, and adventures.")
+                }
+            }
+            v.section(class: "wrap section") { v =>
+                v.attr("aria-labelledby", "tag-cloud-all")
+                draw_section_label(SectionLabel { n: pad2(data.tag_cloud.len()), label: "Cloud", id: "tag-cloud-all" }, mut v)
+                v.div(class: "section__body") { v =>
+                    draw_tag_cloud(data.tag_cloud, mut v)
+                }
+            }
+        }
+    }
+
+    for ti in 0..data.tags.len() {
+        let tag = data.tags[ti]
+        let route = "/tags/${tag.slug}/"
+        let cnt = tag.post_indices.len()
+        let noun = if cnt == 1u64 { "post" } else { "posts" }
+        add_site_page(mut site, route, css_url, PageMeta {
+            title: "#${tag.name} · Tags",
+            description: "Posts tagged #${tag.name} on huynle.com.",
+        }) { v =>
+            render_shell(data, route, mut v) { v =>
+                v.header(class: "wrap page-head") { v =>
+                    v.p(class: "kicker mono") { v =>
+                        v.link("/tags/") { v => v.text("Tags") }
+                        v.text(" ")
+                        v.span(class: "sep", decorative: true) { v => v.text("/") }
+                        v.text(" #${tag.name}")
+                    }
+                    v.h1(class: "page-head__title") { v => v.text("#${tag.name}") }
+                    v.p(class: "page-head__lede") { v =>
+                        v.text("${cnt} ${noun} tagged #${tag.name}.")
+                    }
+                }
+                v.section(class: "wrap section") { v =>
+                    v.attr("aria-labelledby", "tag-posts")
+                    draw_section_label(SectionLabel { n: pad2(cnt), label: "Entries", id: "tag-posts" }, mut v)
+                    v.div(class: "section__body") { v =>
+                        draw_post_list(
+                            data.posts,
+                            tag.post_indices,
+                            PostListOptions { show_summary: true, show_tags: true, use_lastmod: true },
+                            mut v,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn register_all_pages(mut site: web.build.Site, data: SiteData, css_url: str) {
+    add_home_page(mut site, data, css_url)
+    add_about_page(mut site, data, css_url)
+    add_now_page(mut site, data, css_url)
+    add_archive_page(mut site, data, css_url)
+    add_search_page(mut site, data, css_url)
+    add_not_found_page(mut site, data, css_url)
+    add_posts_pages(mut site, data, css_url)
+    add_projects_pages(mut site, data, css_url)
+    add_log_pages(mut site, data, css_url)
+    add_adventures_pages(mut site, data, css_url)
+    add_workshop_pages(mut site, data, css_url)
+    add_wiki_page(mut site, data, css_url)
+    add_tags_pages(mut site, data, css_url)
+}

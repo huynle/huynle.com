@@ -38,7 +38,7 @@ env:
 jobs:
   sync:
     name: Export Brain → PR
-    runs-on: [self-hosted, amos]
+    runs-on: ubuntu-latest # Blood's Linux compiler needs AVX2 (x86-64-v3); amos (Xeon E5-2670) has none
     timeout-minutes: 20
     permissions:
       contents: write # push the brain-sync branch (only in the push step; see persist-credentials)
@@ -78,13 +78,40 @@ jobs:
             git diff --cached --stat
           fi
 
-      - name: Validate (tests, astro check, build, dist scan, link check)
+      - name: Install Blood 0.0.26
         if: steps.diff.outputs.changed == 'true'
         run: |
           set -euo pipefail
-          npm test
+          ver="0.0.26"
+          dir="$HOME/.local/blood-${ver}"
+          if [ ! -x "${dir}/blood" ] || [ ! -s "${dir}/std-store/sysroot.k2" ]; then
+            arch=$(uname -m)
+            case "${arch}" in
+              x86_64)  host=linux-x86_64; sha=48d8559540831112ae35d5699db990eec5176566eee8e3ac29505fd34e62c1e6 ;;
+              aarch64) host=linux-arm64;  sha=5dfb7513c951b806aa32caf6c2bfedefd07e509571634624f5f27062ad219870 ;;
+              *) echo "unsupported arch: ${arch}" >&2; exit 1 ;;
+            esac
+            archive="blood-${ver}-${host}.tar.gz"
+            tmp=$(mktemp -d)
+            trap 'rm -rf "$tmp"' EXIT
+            curl -fsSL "https://github.com/anomalyco/blood/releases/download/v${ver}/${archive}" -o "${tmp}/${archive}"
+            echo "${sha}  ${tmp}/${archive}" | sha256sum -c -
+            mkdir -p "${tmp}/install" "$(dirname "${dir}")"
+            tar -xzf "${tmp}/${archive}" -C "${tmp}/install"
+            rm -rf "${dir}"
+            mv "${tmp}/install" "${dir}"
+          fi
+          echo "${dir}" >> "$GITHUB_PATH"
+          "${dir}/blood" --version
+
+      - name: Validate (check, tests, build, dist scan, link check)
+        if: steps.diff.outputs.changed == 'true'
+        run: |
+          set -euo pipefail
           npm run check
+          npm run test:blood
           npm run build
+          npm test
           npm run verify:dist
           npm run check:links
 
@@ -175,7 +202,7 @@ jobs:
             core.notice(`Sync PR: ${context.serverUrl}/${owner}/${repo}/pull/${pr.number} (head ${process.env.HEAD_SHA.slice(0, 7)})`);
             core.setOutput('number', String(pr.number));
 
-  # Waits for CI on a GitHub-hosted runner so it doesn't hold one of the self-hosted runners ci.yml needs.
+  # Waits for CI, then merges and releases.
   automerge:
     name: Auto-merge generated-only sync PR, then release
     needs: sync

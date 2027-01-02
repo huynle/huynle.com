@@ -1,0 +1,215 @@
+namespace huynle_site
+
+priv fn push_xml_escaped(mut out: std.bytes.Bytes, s: str) {
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if b == '&' { out.push_str("&amp;") }
+        else if b == '<' { out.push_str("&lt;") }
+        else if b == '>' { out.push_str("&gt;") }
+        else if b == '"' { out.push_str("&quot;") }
+        else if b == '\'' { out.push_str("&apos;") }
+        else { out.push_byte(b) }
+    }
+}
+
+priv struct RssItem {
+    pub title: str
+    pub link: str
+    pub description: str
+    pub pub_date: Date
+    pub categories: Vec<str>
+}
+
+pub fn render_rss_xml(data: SiteData) -> str {
+    let items: Vec<RssItem> = []
+    for i in 0..data.posts.len() {
+        let p = data.posts[i]
+        if p.draft { continue }
+        let cats: Vec<str> = []
+        for ti in 0..p.tags.len() { cats.push(p.tags[ti].clone()) }
+        items.push(RssItem {
+            title: p.title.clone(),
+            link: "/posts/${p.id}/",
+            description: p.summary.clone(),
+            pub_date: p.date,
+            categories: cats,
+        })
+    }
+    for i in 0..data.logs.len() {
+        let l = data.logs[i]
+        let ptitle = data.project_titles.lookup(l.project) ?? l.project.clone()
+        items.push(RssItem {
+            title: "${ptitle}: ${l.title}",
+            link: "/log/${l.id}/",
+            description: l.summary.clone(),
+            pub_date: l.date,
+            categories: ["log", l.project.clone()],
+        })
+    }
+    items.sort_by { a, b =>
+        let da = a.pub_date.sort_key()
+        let db = b.pub_date.sort_key()
+        if db > da { .Greater }
+        else if db < da { .Less }
+        else { cmp_str_asc(a.link, b.link) }
+    }
+
+    let out = std.bytes.Bytes.with_capacity(16384u64)
+    out.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
+    out.push_str("<rss version=\"2.0\">\n<channel>\n")
+    out.push_str("  <title>")
+    push_xml_escaped(mut out, "${SITE_TITLE} — Writing")
+    out.push_str("</title>\n  <description>")
+    push_xml_escaped(mut out, SITE_DESCRIPTION)
+    out.push_str("</description>\n  <link>")
+    out.push_str(SITE_ORIGIN)
+    out.push_str("/</link>\n  <language>en</language>\n")
+
+    for i in 0..items.len() {
+        let it = items[i]
+        let full_link = "${SITE_ORIGIN}${it.link}"
+        out.push_str("  <item>\n    <title>")
+        push_xml_escaped(mut out, it.title)
+        out.push_str("</title>\n    <link>")
+        push_xml_escaped(mut out, full_link)
+        out.push_str("</link>\n    <guid isPermaLink=\"true\">")
+        push_xml_escaped(mut out, full_link)
+        out.push_str("</guid>\n    <description>")
+        push_xml_escaped(mut out, it.description)
+        out.push_str("</description>\n    <pubDate>")
+        out.push_str(it.pub_date.rfc822())
+        out.push_str("</pubDate>\n")
+        for ci in 0..it.categories.len() {
+            out.push_str("    <category>")
+            push_xml_escaped(mut out, it.categories[ci])
+            out.push_str("</category>\n")
+        }
+        out.push_str("  </item>\n")
+    }
+    out.push_str("</channel>\n</rss>\n")
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+priv fn push_json_str(mut out: std.bytes.Bytes, s: str) {
+    std.json.push_str_with(mut out, s, std.json.PutStrOptions {})
+}
+
+priv struct SearchDoc {
+    url: str
+    title: str
+    section: str
+    date: str
+    summary: str
+    tags: Vec<str>
+    body: str
+}
+
+priv fn push_search_doc(mut out: std.bytes.Bytes, first: bool, doc: SearchDoc) {
+    if !first { out.push_byte(',') }
+    out.push_str("{\"url\":")
+    push_json_str(mut out, doc.url)
+    out.push_str(",\"title\":")
+    push_json_str(mut out, doc.title)
+    out.push_str(",\"section\":")
+    push_json_str(mut out, doc.section)
+    out.push_str(",\"date\":")
+    push_json_str(mut out, doc.date)
+    out.push_str(",\"summary\":")
+    push_json_str(mut out, doc.summary)
+    out.push_str(",\"tags\":[")
+    for i in 0..doc.tags.len() {
+        if i > 0u64 { out.push_byte(',') }
+        push_json_str(mut out, doc.tags[i])
+    }
+    out.push_str("],\"body\":")
+    push_json_str(mut out, doc.body)
+    out.push_byte('}')
+}
+
+pub fn render_search_index_json(data: SiteData) -> str {
+    let out = std.bytes.Bytes.with_capacity(32768u64)
+    out.push_byte('[')
+    let first = true
+
+    for oi in 0..data.posts_by_lastmod.len() {
+        let p = data.posts[data.posts_by_lastmod[oi]]
+        if p.draft { continue }
+        let seen = Set.new<str>()
+        let all_tags: Vec<str> = []
+        for i in 0..p.tags.len() {
+            if seen.insert(p.tags[i].clone()) { all_tags.push(p.tags[i].clone()) }
+        }
+        for i in 0..p.project_topics.len() {
+            if seen.insert(p.project_topics[i].clone()) { all_tags.push(p.project_topics[i].clone()) }
+        }
+        for i in 0..p.workshop_topics.len() {
+            if seen.insert(p.workshop_topics[i].clone()) { all_tags.push(p.workshop_topics[i].clone()) }
+        }
+        for i in 0..p.adventure_topics.len() {
+            if seen.insert(p.adventure_topics[i].clone()) { all_tags.push(p.adventure_topics[i].clone()) }
+        }
+        push_search_doc(mut out, first, SearchDoc {
+            url: "/posts/${p.id}/",
+            title: p.title.clone(),
+            section: post_search_section(p),
+            date: p.effective_date().display(),
+            summary: p.summary.clone(),
+            tags: all_tags,
+            body: extract_search_text(p.body, 600u64),
+        })
+        first = false
+    }
+
+    for i in 0..data.projects.len() {
+        let proj = data.projects[i]
+        push_search_doc(mut out, first, SearchDoc {
+            url: "/projects/${proj.id}/",
+            title: proj.title.clone(),
+            section: "Active Project",
+            date: proj.updated.display(),
+            summary: proj.summary.clone(),
+            tags: [proj.status.as_str()],
+            body: extract_search_text(proj.body, 400u64),
+        })
+        first = false
+    }
+
+    for i in 0..data.logs.len() {
+        let log = data.logs[i]
+        let ptitle = data.project_titles.lookup(log.project) ?? log.project.clone()
+        push_search_doc(mut out, first, SearchDoc {
+            url: "/log/${log.id}/",
+            title: log.title.clone(),
+            section: "Log · ${ptitle}",
+            date: log.date.display(),
+            summary: log.summary.clone(),
+            tags: ["log", log.project.clone()],
+            body: extract_search_text(log.body, 400u64),
+        })
+        first = false
+    }
+
+    push_search_doc(mut out, first, SearchDoc {
+        url: "/now/",
+        title: "Now",
+        section: "Page",
+        date: data.now.updated.display(),
+        summary: "What I am focused on right now.",
+        tags: ["now"],
+        body: extract_search_text(data.now.body, 400u64),
+    })
+    first = false
+
+    push_search_doc(mut out, first, SearchDoc {
+        url: "/about/",
+        title: "About Huy Le",
+        section: "Page",
+        date: "",
+        summary: "About Huy Le — hardware, software, homelab, 3D printing, and photography.",
+        tags: ["about"],
+        body: "Software and hardware development, embedded systems, homelab, 3D printers, woodworking, photography.",
+    })
+
+    out.push_byte(']')
+    std.text.from_utf8_lossy(out.view_of())
+}

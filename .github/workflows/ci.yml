@@ -16,7 +16,7 @@ concurrency:
 jobs:
   site:
     name: Check, test, build, verify
-    runs-on: [self-hosted, amos]
+    runs-on: ubuntu-latest # Blood's Linux compiler needs AVX2 (x86-64-v3); amos (Xeon E5-2670) has none
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.2.2
@@ -24,13 +24,39 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      - name: Install Blood 0.0.26
+        run: |
+          set -euo pipefail
+          ver="0.0.26"
+          dir="$HOME/.local/blood-${ver}"
+          if [ ! -x "${dir}/blood" ] || [ ! -s "${dir}/std-store/sysroot.k2" ]; then
+            arch=$(uname -m)
+            case "${arch}" in
+              x86_64)  host=linux-x86_64; sha=48d8559540831112ae35d5699db990eec5176566eee8e3ac29505fd34e62c1e6 ;;
+              aarch64) host=linux-arm64;  sha=5dfb7513c951b806aa32caf6c2bfedefd07e509571634624f5f27062ad219870 ;;
+              *) echo "unsupported arch: ${arch}" >&2; exit 1 ;;
+            esac
+            archive="blood-${ver}-${host}.tar.gz"
+            tmp=$(mktemp -d)
+            trap 'rm -rf "$tmp"' EXIT
+            curl -fsSL "https://github.com/anomalyco/blood/releases/download/v${ver}/${archive}" -o "${tmp}/${archive}"
+            echo "${sha}  ${tmp}/${archive}" | sha256sum -c -
+            mkdir -p "${tmp}/install" "$(dirname "${dir}")"
+            tar -xzf "${tmp}/${archive}" -C "${tmp}/install"
+            rm -rf "${dir}"
+            mv "${tmp}/install" "${dir}"
+          fi
+          echo "${dir}" >> "$GITHUB_PATH"
+          "${dir}/blood" --version
       - run: npm ci --no-audit --no-fund
-      - name: astro check
+      - name: Blood check & lint
         run: npm run check
-      - name: Unit tests
-        run: npm test
+      - name: Blood unit tests
+        run: npm run test:blood
       - name: Build
         run: npm run build
+      - name: Node unit tests
+        run: npm test
       - name: Scan dist for drafts and leaks
         run: npm run verify:dist
       - name: Internal link check
@@ -38,7 +64,7 @@ jobs:
 
   image:
     name: Docker build (no push)
-    runs-on: [self-hosted, amos]
+    runs-on: ubuntu-latest # Blood's Linux compiler needs AVX2 (x86-64-v3); amos (Xeon E5-2670) has none
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.2.2

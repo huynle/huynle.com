@@ -1,0 +1,898 @@
+namespace huynle_site
+
+pub struct RenderedMarkdown {
+    pub html: str
+    pub headings: Vec<TocHeading>
+}
+
+// ── Heading slugger (github-slugger compatible) ──────────────────────────────
+
+pub fn slugify_heading(text: str) -> str {
+    let trimmed = text.trim()
+    let out = std.bytes.Bytes.with_capacity(trimmed.len())
+    let i: u64 = 0u64
+    while i < trimmed.len() {
+        let b = trimmed.byte(i)
+        if b >= 'A' && b <= 'Z' {
+            out.push_byte(b + 32u8)
+            i += 1u64
+        } else if (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') || b == '-' || b == '_' {
+            out.push_byte(b)
+            i += 1u64
+        } else if b == ' ' || b == '\t' || b == '\n' || b == '\r' {
+            out.push_byte('-')
+            i += 1u64
+        } else if b >= 128u8 {
+            let dec = std.text.decode_char(trimmed, i)
+            let c = dec.c
+            // Skip common unicode punctuation (curly quotes, em-dash, en-dash, ellipsis)
+            if c == 0x00a0u32 || c == 0x2018u32 || c == 0x2019u32 || c == 0x201cu32 || c == 0x201du32
+                || c == 0x2013u32 || c == 0x2014u32 || c == 0x2026u32 || c == 0x00b7u32
+            {
+                i += dec.len
+            } else {
+                out.push_str(trimmed[i..(i + dec.len)])
+                i += dec.len
+            }
+        } else {
+            // Strip ASCII punctuation like '/', ':', '?', '.', '(', ')', etc.
+            i += 1u64
+        }
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+// ── GFM Footnotes ────────────────────────────────────────────────────────────
+
+priv fn fence_info(line: str) -> (u8, u64, bool) {
+    let at: u64 = 0u64
+    while at < line.len() && line.byte(at) == 32u8 && at < 4u64 { at += 1u64 }
+    if at >= line.len() || at >= 4u64 { return (0u8, 0u64, false) }
+    let b = line.byte(at)
+    if b != 96u8 && b != 126u8 { return (0u8, 0u64, false) }
+    let end = at
+    while end < line.len() && line.byte(end) == b { end += 1u64 }
+    let n = end - at
+    if n < 3u64 { return (0u8, 0u64, false) }
+    (b, n, line[end..line.len()].trim().is_empty())
+}
+
+priv fn protect_escaped_footnotes(line: str, marker: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(line.len())
+    let at: u64 = 0u64
+    let ticks: u64 = 0u64
+    while at < line.len() {
+        if line.byte(at) == 96u8 {
+            let end = at
+            while end < line.len() && line.byte(end) == 96u8 { end += 1u64 }
+            let n = end - at
+            if ticks == 0u64 { ticks = n } else if ticks == n { ticks = 0u64 }
+            out.push_str(line[at..end])
+            at = end
+            continue
+        }
+        if ticks == 0u64 && line.byte(at) == 92u8 && at + 1u64 < line.len() {
+            if line[at..line.len()].starts_with("\\[^") {
+                out.push_str(marker)
+                at += 3u64
+                continue
+            }
+            let dec = std.text.decode_char(line, at + 1u64)
+            out.push_str(line[at..(at + 1u64 + dec.len)])
+            at = at + 1u64 + dec.len
+            continue
+        }
+        let dec = std.text.decode_char(line, at)
+        out.push_str(line[at..(at + dec.len)])
+        at += dec.len
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+priv fn render_markdown_with_footnotes(src: str) -> str {
+    let opts = md.Options { flavor: .Document, unsafe_html: true, heading_ids: false }
+    let body = std.bytes.Bytes.with_capacity(src.len() + 64u64)
+    let defs = Map.new<str, str>()
+    let fence_byte: u8 = 0u8
+    let fence_len: u64 = 0u64
+    let marker = "BLOODLITERALFOOTNOTEPLACEHOLDER"
+    while src.contains(marker) { marker.push("X") }
+    let active_note = ""
+    let lines = src.lines()
+    for li in 0..lines.len() {
+        let line = lines[li]
+        if !active_note.is_empty() {
+            if line.trim().is_empty() {
+                let note = defs.lookup(active_note) ?? ""
+                note.push("\n")
+                defs.insert(active_note.clone(), note)
+                continue
+            }
+            if line.starts_with("    ") || line.starts_with("\t") {
+                let indent: u64 = if line.starts_with("    ") { 4u64 } else { 1u64 }
+                let note = defs.lookup(active_note) ?? ""
+                note.push("\n")
+                note.push(line[indent..line.len()])
+                defs.insert(active_note.clone(), note)
+                continue
+            }
+            active_note = ""
+        }
+        let (fb, fl, tail) = fence_info(line)
+        if fence_len > 0u64 {
+            body.push_str(line)
+            body.push_byte('\n')
+            if fb == fence_byte && fl >= fence_len && tail { fence_len = 0u64 }
+            continue
+        }
+        if fb != 0u8 {
+            fence_byte = fb
+            fence_len = fl
+            body.push_str(line)
+            body.push_byte('\n')
+            continue
+        }
+        if line.starts_with("[^") && line.contains("]: ") {
+            let cut = line.find("]: ") ?? 0u64
+            if cut > 2u64 {
+                let fn_id = std.text.lower(line[2u64..cut].clone())
+                if !defs.contains(fn_id) {
+                    active_note = fn_id.clone()
+                    defs.insert(fn_id, line[(cut + 3u64)..line.len()].clone())
+                    continue
+                }
+            }
+        }
+        body.push_str(protect_escaped_footnotes(line, marker))
+        body.push_byte('\n')
+    }
+    let body_str = std.text.from_utf8_lossy(body.view_of())
+    let rendered = md.to_html_with(body_str, opts)
+    if defs.len() == 0u64 {
+        return rendered.replace(marker, "[^")
+    }
+    let out = std.bytes.Bytes.with_capacity(rendered.len() + 256u64)
+    let order: Vec<str> = []
+    let counts = Map.new<str, u64>()
+    let at: u64 = 0u64
+    while at < rendered.len() {
+        let hit = rendered.find_from("[^", at) ?? rendered.len()
+        let tag_at = rendered.find_from("<", at) ?? rendered.len()
+        if tag_at < hit {
+            out.push_str(rendered[at..tag_at])
+            let tag_end = rendered.find_from(">", tag_at + 1u64) ?? rendered.len()
+            if tag_end == rendered.len() {
+                out.push_str(rendered[tag_at..tag_end])
+                break
+            }
+            let tag = rendered[tag_at..(tag_end + 1u64)].clone()
+            let stop = tag_end + 1u64
+            for name in ["pre", "code", "script", "style"] {
+                if tag.starts_with("<${name} ") || tag == "<${name}>" {
+                    let close = "</${name}>"
+                    let close_at = rendered.find_from(close, stop) ?? rendered.len()
+                    stop = if close_at < rendered.len() { close_at + close.len() } else { rendered.len() }
+                    break
+                }
+            }
+            out.push_str(rendered[tag_at..stop])
+            at = stop
+            continue
+        }
+        out.push_str(rendered[at..hit])
+        if hit == rendered.len() { break }
+        let end = rendered.find_from("]", hit + 2u64) ?? rendered.len()
+        if end == rendered.len() {
+            out.push_str(rendered[hit..end])
+            break
+        }
+        let id = std.text.lower(rendered[(hit + 2u64)..end].clone())
+        if defs.contains(id) {
+            if !counts.contains(id) { order.push(id.clone()) }
+            let n = (counts.lookup(id) ?? 0u64) + 1u64
+            counts.insert(id.clone(), n)
+            let rank: u64 = 0u64
+            for j in 0..order.len() { if order[j] == id { rank = j + 1u64; break } }
+            let ref_suffix = if n > 1u64 { "-${n}" } else { "" }
+            let safe_id = html.escape_attr(id)
+            out.push_str("<sup><a href=\"#user-content-fn-${safe_id}\" id=\"user-content-fnref-${safe_id}${ref_suffix}\" data-footnote-ref aria-describedby=\"footnote-label\">${rank}</a></sup>")
+        } else {
+            out.push_str(rendered[hit..(end + 1u64)])
+        }
+        at = end + 1u64
+    }
+    if !order.is_empty() {
+        out.push_str("<section data-footnotes class=\"footnotes\"><h2 class=\"sr-only\" id=\"footnote-label\">Footnotes</h2>\n<ol>\n")
+        for oi in 0..order.len() {
+            let id = order[oi]
+            let text = defs.lookup(id) ?? ""
+            let note = md.to_html_with(text, opts).trim()
+            let inner = if note.starts_with("<p>") && note.ends_with("</p>") {
+                note[3u64..(note.len() - 4u64)].clone()
+            } else {
+                note.clone()
+            }
+            let rank = oi + 1u64
+            let safe = html.escape_attr(id)
+            out.push_str("<li id=\"user-content-fn-${safe}\">\n<p>${inner}")
+            let count = counts.lookup(id) ?? 1u64
+            for n in 1u64..(count + 1u64) {
+                let suffix = if n > 1u64 { "-${n}" } else { "" }
+                let label = if n > 1u64 { "${rank}-${n}" } else { "${rank}" }
+                let arrow = if n > 1u64 { "↩<sup>${n}</sup>" } else { "↩" }
+                out.push_str(" <a href=\"#user-content-fnref-${safe}${suffix}\" data-footnote-backref=\"\" aria-label=\"Back to reference ${label}\" class=\"data-footnote-backref\">${arrow}</a>")
+            }
+            out.push_str("</p>\n</li>\n")
+        }
+        out.push_str("</ol>\n</section>")
+    }
+    std.text.from_utf8_lossy(out.view_of()).replace(marker, "[^")
+}
+
+// ── Dracula class-only syntax highlighter (ZERO inline style=) ───────────────
+
+priv const SK_FG: str = "sk-f8f8f2"
+priv const SK_COMMENT: str = "sk-6272a4"
+priv const SK_CYAN: str = "sk-8be9fd"
+priv const SK_PURPLE: str = "sk-bd93f9"
+priv const SK_PINK: str = "sk-ff79c6"
+priv const SK_RED: str = "sk-ff5555"
+priv const SK_ORANGE: str = "sk-ffb86c"
+priv const SK_GREEN: str = "sk-50fa7b"
+priv const SK_YELLOW: str = "sk-f1fa8c"
+
+priv fn tone_class(t: syntax.Tone) -> str {
+    match t {
+        .Keyword => SK_PINK,
+        .Operator => SK_PINK,
+        .StringLit => SK_YELLOW,
+        .Comment => SK_COMMENT,
+        .Number => SK_PURPLE,
+        .Constant => SK_PURPLE,
+        .Type => SK_CYAN,
+        .Function => SK_GREEN,
+        .Parameter => SK_ORANGE,
+        .Property => SK_FG,
+        .Variable => SK_FG,
+        .Addition => SK_GREEN,
+        .Deletion => SK_RED,
+        .Info => SK_CYAN,
+        _ => SK_FG,
+    }
+}
+
+priv fn push_tok(mut out: std.bytes.Bytes, text: str, cls: str) {
+    if text.is_empty() { return }
+    out.push_str("<span class=\"")
+    out.push_str(cls)
+    out.push_str("\">")
+    html.escape_text_into(text, mut out)
+    out.push_str("</span>")
+}
+
+priv fn push_tok_slice(mut out: std.bytes.Bytes, line: str, start: u64, end: u64, cls: str) {
+    if end > start {
+        push_tok(mut out, line[start..end].clone(), cls)
+    }
+}
+
+priv fn is_space_b(b: u8) -> bool { b == 32u8 || b == 9u8 }
+
+priv fn quote_end(s: str, from: u64) -> u64 {
+    let q = s.byte(from)
+    let end = from + 1u64
+    while end < s.len() {
+        if s.byte(end) == 92u8 && end + 1u64 < s.len() { end += 2u64; continue }
+        if s.byte(end) == q { return end + 1u64 }
+        end += 1u64
+    }
+    end
+}
+
+priv fn highlight_shell_line(mut out: std.bytes.Bytes, line: str) {
+    let at: u64 = 0u64
+    let command = true
+    let redirect = false
+    while at < line.len() {
+        let b = line.byte(at)
+        if is_space_b(b) {
+            push_tok_slice(mut out, line, at, at + 1u64, SK_FG)
+            at += 1u64
+            continue
+        }
+        if b == '#' {
+            push_tok_slice(mut out, line, at, line.len(), SK_COMMENT)
+            break
+        }
+        if b == '&' || b == '|' || b == ';' {
+            let end = at + 1u64
+            if end < line.len() && line.byte(end) == b { end += 1u64 }
+            push_tok_slice(mut out, line, at, end, SK_PINK)
+            at = end
+            command = true
+            redirect = false
+            continue
+        }
+        if b == '>' || b == '<' {
+            push_tok_slice(mut out, line, at, at + 1u64, SK_PINK)
+            at += 1u64
+            redirect = true
+            command = false
+            continue
+        }
+        if b == '(' || b == ')' {
+            push_tok_slice(mut out, line, at, at + 1u64, SK_FG)
+            at += 1u64
+            command = b == '('
+            redirect = false
+            continue
+        }
+        if b == '"' || b == '\'' {
+            let end = quote_end(line, at)
+            push_tok_slice(mut out, line, at, end, SK_YELLOW)
+            at = end
+            command = false
+            continue
+        }
+        let end = at
+        while end < line.len() {
+            let c = line.byte(end)
+            if is_space_b(c) || c == '&' || c == '|' || c == ';' || c == '(' || c == ')' || c == '<' || c == '>' { break }
+            end += 1u64
+        }
+        if end == at { end = at + 1u64 }
+        let all_numeric = true
+        for i in at..end {
+            let c = line.byte(i)
+            if !std.text.is_ascii_digit(c) && c != '.' { all_numeric = false }
+        }
+        let cls = if command { SK_GREEN }
+            else if b == '-' { SK_PURPLE }
+            else if all_numeric { SK_PURPLE }
+            else if b == '$' { SK_CYAN }
+            else if redirect { SK_FG }
+            else { SK_YELLOW }
+        push_tok_slice(mut out, line, at, end, cls)
+        command = false
+        at = end
+    }
+}
+
+priv fn highlight_yaml_line(mut out: std.bytes.Bytes, line: str, mut block_scalar: bool) {
+    if line.trim().is_empty() { return }
+    if block_scalar && is_space_b(line.byte(0u64)) {
+        push_tok(mut out, line, SK_YELLOW)
+        return
+    }
+    block_scalar = false
+    let trimmed = line.trim()
+    if trimmed.starts_with("#") {
+        push_tok(mut out, line, SK_COMMENT)
+        return
+    }
+    let cut = line.find(":") ?? line.len()
+    if cut == line.len() {
+        push_tok(mut out, line, SK_YELLOW)
+        return
+    }
+    push_tok_slice(mut out, line, 0u64, cut, SK_CYAN)
+    push_tok_slice(mut out, line, cut, cut + 1u64, SK_PINK)
+    let rest_raw = line[(cut + 1u64)..line.len()].clone()
+    let rest = rest_raw.trim()
+    if rest.starts_with(">") || rest.starts_with("|") {
+        block_scalar = true
+        push_tok(mut out, rest_raw, SK_PINK)
+    } else if rest == "true" || rest == "false" || rest == "null" {
+        push_tok(mut out, rest_raw, SK_PURPLE)
+    } else {
+        push_tok(mut out, rest_raw, SK_YELLOW)
+    }
+}
+
+priv fn highlight_code_blocks(markup: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(markup.len() + 256u64)
+    let at: u64 = 0u64
+    while at < markup.len() {
+        let hit = markup.find_from("<pre><code", at) ?? markup.len()
+        out.push_str(markup[at..hit])
+        if hit == markup.len() { break }
+        let start = markup.find_from(">", hit + 5u64) ?? markup.len()
+        let end = markup.find_from("</code></pre>", start) ?? markup.len()
+        if end == markup.len() || start >= end {
+            out.push_str(markup[hit..markup.len()])
+            break
+        }
+        let tag = markup[hit..start].clone()
+        let lang = if tag.contains("class=\"language-") {
+            let n = (tag.find("language-") ?? 0u64) + 9u64
+            let tail = tag.find_from("\"", n) ?? tag.len()
+            std.text.lower(tag[n..tail].clone())
+        } else {
+            "plaintext"
+        }
+        let code_raw = html.decode_entities(markup[(start + 1u64)..end].clone())
+        let code = if code_raw.ends_with("\n") { code_raw[0u64..(code_raw.len() - 1u64)].clone() } else { code_raw }
+        let escaped_lang = html.escape_attr(lang)
+        out.push_str("<pre class=\"astro-code dracula\" tabindex=\"0\" data-language=\"")
+        out.push_str(escaped_lang)
+        out.push_str("\"><code>")
+        let use_shell = lang == "sh" || lang == "bash" || lang == "shell" || lang == "zsh"
+        let use_yaml = lang == "yaml" || lang == "yml"
+        let is_plain = lang.is_empty() || lang == "text" || lang == "plaintext"
+            || (!use_shell && !use_yaml && syntax.lang_from_name(lang) is .Plain)
+        let lexer = syntax.start(lang)
+        let yaml_block = false
+        let lines = code.lines()
+        for j in 0..lines.len() {
+            if j > 0u64 { out.push_byte('\n') }
+            let line = lines[j]
+            out.push_str("<span class=\"line\">")
+            if is_plain {
+                push_tok(mut out, line, SK_FG)
+            } else if use_shell {
+                highlight_shell_line(mut out, line)
+            } else if use_yaml {
+                highlight_yaml_line(mut out, line, mut yaml_block)
+            } else {
+                let spans: Vec<syntax.Span> = []
+                syntax.lex_line(mut lexer, line, mut spans)
+                let pos: u64 = 0u64
+                for si in 0..spans.len() {
+                    let sp = spans[si]
+                    if sp.start > pos {
+                        push_tok_slice(mut out, line, pos, sp.start, SK_FG)
+                    }
+                    push_tok_slice(mut out, line, sp.start, sp.end, tone_class(sp.tone))
+                    pos = sp.end
+                }
+                if pos < line.len() {
+                    push_tok_slice(mut out, line, pos, line.len(), SK_FG)
+                }
+            }
+            out.push_str("</span>")
+        }
+        out.push_str("</code></pre>")
+        at = end + 13u64
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+// ── Strict HTML allowlist sanitizer + Brain asset image URL rewriter ─────────
+
+priv fn is_stripped_with_content_tag(tag: str) -> bool {
+    tag == "script" || tag == "style" || tag == "svg" || tag == "math" || tag == "iframe"
+        || tag == "frame" || tag == "frameset" || tag == "object" || tag == "embed"
+        || tag == "applet" || tag == "portal" || tag == "template" || tag == "noscript"
+        || tag == "textarea" || tag == "form"
+}
+
+priv fn is_void_html_tag(tag: str) -> bool {
+    tag == "br" || tag == "hr" || tag == "img" || tag == "input"
+}
+
+priv fn is_allowed_html_tag(tag: str) -> bool {
+    tag == "h1" || tag == "h2" || tag == "h3" || tag == "h4" || tag == "h5" || tag == "h6"
+        || tag == "p" || tag == "br" || tag == "hr" || tag == "blockquote" || tag == "pre"
+        || tag == "code" || tag == "ul" || tag == "ol" || tag == "li" || tag == "dl"
+        || tag == "dt" || tag == "dd" || tag == "table" || tag == "thead" || tag == "tbody"
+        || tag == "tfoot" || tag == "tr" || tag == "th" || tag == "td" || tag == "a"
+        || tag == "img" || tag == "em" || tag == "strong" || tag == "del" || tag == "s"
+        || tag == "ins" || tag == "sub" || tag == "sup" || tag == "u" || tag == "kbd"
+        || tag == "mark" || tag == "abbr" || tag == "cite" || tag == "q" || tag == "small"
+        || tag == "var" || tag == "samp" || tag == "b" || tag == "i" || tag == "details"
+        || tag == "summary" || tag == "div" || tag == "span" || tag == "section"
+        || tag == "figure" || tag == "figcaption" || tag == "input"
+}
+
+priv fn extract_url_scheme(raw: str) -> Option<str> {
+    let decoded = html.decode_entities(raw)
+    let cleaned = std.bytes.Bytes.with_capacity(decoded.len())
+    for i in 0..decoded.len() {
+        let b = decoded.byte(i)
+        if b > 32u8 && b != 127u8 {
+            cleaned.push_byte(if b >= 'A' && b <= 'Z' { b + 32u8 } else { b })
+        }
+    }
+    let s = std.text.from_utf8_lossy(cleaned.view_of())
+    if s.is_empty() { return .None }
+    let b0 = s.byte(0u64)
+    if !(b0 >= 'a' && b0 <= 'z') { return .None }
+    let i: u64 = 1u64
+    while i < s.len() {
+        let b = s.byte(i)
+        if b == ':' { return .Some(s[0u64..i].clone()) }
+        let ok = (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') || b == '+' || b == '-' || b == '.'
+        if !ok { return .None }
+        i += 1u64
+    }
+    .None
+}
+
+priv fn is_safe_href(raw: str) -> bool {
+    let trimmed = raw.trim()
+    if trimmed.is_empty() { return false }
+    match extract_url_scheme(trimmed) {
+        .None => !trimmed.starts_with("//"),
+        .Some(sc) => sc == "http" || sc == "https" || sc == "mailto",
+    }
+}
+
+priv fn rewrite_brain_img_src(raw: str, brain_assets: Map<str, str>) -> Option<str> {
+    let trimmed = raw.trim()
+    if trimmed.is_empty() { return .None }
+    // Rewrite relative `(../)+assets/brain/<file>` to hashed asset URL
+    if trimmed.contains("assets/brain/") {
+        let pos = trimmed.find("assets/brain/") ?? 0u64
+        let rest = trimmed[(pos + 13u64)..trimmed.len()].clone()
+        // Strip optional query/hash if any
+        let q = rest.find("?") ?? rest.len()
+        let h = rest.find("#") ?? rest.len()
+        let cut = if q < h { q } else { h }
+        let fname = rest[0u64..cut].clone()
+        if brain_assets.lookup(fname) is .Some(mapped) {
+            return .Some(mapped)
+        }
+    }
+    match extract_url_scheme(trimmed) {
+        .None => {
+            if trimmed.starts_with("//") { .None } else { .Some(trimmed) }
+        }
+        .Some(sc) => {
+            if sc == "http" || sc == "https" {
+                .Some(trimmed)
+            } else if sc == "data" {
+                let low = std.text.lower(html.decode_entities(trimmed).trim())
+                if low.starts_with("data:image/png;") || low.starts_with("data:image/png,")
+                    || low.starts_with("data:image/jpeg;") || low.starts_with("data:image/jpeg,")
+                    || low.starts_with("data:image/jpg;") || low.starts_with("data:image/jpg,")
+                    || low.starts_with("data:image/gif;") || low.starts_with("data:image/gif,")
+                    || low.starts_with("data:image/webp;") || low.starts_with("data:image/webp,")
+                    || low.starts_with("data:image/avif;") || low.starts_with("data:image/avif,")
+                {
+                    .Some(trimmed)
+                } else {
+                    .None
+                }
+            } else {
+                .None
+            }
+        }
+    }
+}
+
+priv fn is_allowed_class_token(tag: str, tok: str) -> bool {
+    if tag == "pre" { return tok == "astro-code" || tok == "dracula" }
+    if tag == "code" { return tok.starts_with("language-") }
+    if tag == "span" { return tok == "line" || tok.starts_with("sk-") }
+    if tag == "section" { return tok == "footnotes" }
+    if tag == "h2" { return tok == "sr-only" }
+    if tag == "ul" { return tok == "contains-task-list" }
+    if tag == "li" { return tok == "task-list-item" }
+    if tag == "a" { return tok == "data-footnote-backref" }
+    false
+}
+
+priv fn filter_classes(tag: str, raw: str) -> str {
+    let parts = raw.split(" ")
+    let kept: Vec<str> = []
+    for i in 0..parts.len() {
+        let tok = parts[i].trim()
+        if !tok.is_empty() && is_allowed_class_token(tag, tok) {
+            kept.push(tok)
+        }
+    }
+    std.text.join(kept, " ")
+}
+
+priv fn parse_html_attrs(s: str, start: u64, end: u64) -> Vec<(str, str, bool)> {
+    let out: Vec<(str, str, bool)> = []
+    let i = start
+    while i < end {
+        while i < end && (s.byte(i) <= 32u8 || s.byte(i) == '/') { i += 1u64 }
+        if i >= end { break }
+        let ns = i
+        while i < end && s.byte(i) > 32u8 && s.byte(i) != '=' && s.byte(i) != '/' && s.byte(i) != '>' {
+            i += 1u64
+        }
+        if i == ns { i += 1u64; continue }
+        let name = std.text.lower(s[ns..i].clone())
+        while i < end && s.byte(i) <= 32u8 { i += 1u64 }
+        if i < end && s.byte(i) == '=' {
+            i += 1u64
+            while i < end && s.byte(i) <= 32u8 { i += 1u64 }
+            if i < end && (s.byte(i) == '"' || s.byte(i) == '\'') {
+                let q = s.byte(i)
+                i += 1u64
+                let vs = i
+                while i < end && s.byte(i) != q { i += 1u64 }
+                let val = s[vs..i].clone()
+                if i < end { i += 1u64 }
+                out.push((name, val, false))
+            } else {
+                let vs = i
+                while i < end && s.byte(i) > 32u8 && s.byte(i) != '>' { i += 1u64 }
+                let val = s[vs..i].clone()
+                out.push((name, val, false))
+            }
+        } else {
+            out.push((name, "", true))
+        }
+    }
+    out
+}
+
+priv fn find_tag_end(s: str, start: u64) -> u64 {
+    let i = start
+    let n = s.len()
+    let quote: u8 = 0u8
+    while i < n {
+        let b = s.byte(i)
+        if quote != 0u8 {
+            if b == quote { quote = 0u8 }
+        } else {
+            if b == '"' || b == '\'' { quote = b }
+            else if b == '>' { return i }
+        }
+        i += 1u64
+    }
+    n
+}
+
+priv fn find_closing_tag_ci(s: str, from: u64, tag: str) -> u64 {
+    let n = s.len()
+    let tlen = tag.len()
+    let i = from
+    while i + 2u64 + tlen < n {
+        if s.byte(i) == '<' && s.byte(i + 1u64) == '/' {
+            let candidate = std.text.lower(s[(i + 2u64)..(i + 2u64 + tlen)].clone())
+            if candidate == tag {
+                let after = s.byte(i + 2u64 + tlen)
+                if after == '>' || after <= 32u8 || after == '/' {
+                    let close = s.find_from(">", i + 2u64 + tlen) ?? n
+                    return if close < n { close + 1u64 } else { n }
+                }
+            }
+        }
+        i += 1u64
+    }
+    n
+}
+
+priv fn sanitize_html(raw: str, brain_assets: Map<str, str>) -> str {
+    let out = std.bytes.Bytes.with_capacity(raw.len())
+    let n = raw.len()
+    let i: u64 = 0u64
+    while i < n {
+        let lt = raw.find_from("<", i) ?? n
+        if lt > i { out.push_str(raw[i..lt]) }
+        if lt == n { break }
+        if lt + 1u64 >= n {
+            out.push_str("&lt;")
+            break
+        }
+        let b1 = raw.byte(lt + 1u64)
+        // Comment or doctype: strip
+        if b1 == '!' {
+            if lt + 3u64 < n && raw.byte(lt + 2u64) == '-' && raw.byte(lt + 3u64) == '-' {
+                let end = raw.find_from("-->", lt + 4u64) ?? n
+                i = if end < n { end + 3u64 } else { n }
+            } else {
+                let end = raw.find_from(">", lt + 2u64) ?? n
+                i = if end < n { end + 1u64 } else { n }
+            }
+            continue
+        }
+        let is_close = b1 == '/'
+        let name_start = if is_close { lt + 2u64 } else { lt + 1u64 }
+        if name_start >= n {
+            out.push_str("&lt;")
+            i = lt + 1u64
+            continue
+        }
+        let nb0 = raw.byte(name_start)
+        let starts_alpha = (nb0 >= 'a' && nb0 <= 'z') || (nb0 >= 'A' && nb0 <= 'Z')
+        if !starts_alpha {
+            out.push_str("&lt;")
+            i = lt + 1u64
+            continue
+        }
+        let name_end = name_start
+        while name_end < n {
+            let c = raw.byte(name_end)
+            let ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-'
+            if !ok { break }
+            name_end += 1u64
+        }
+        let tag_end = find_tag_end(raw, name_end)
+        if tag_end == n {
+            out.push_str("&lt;")
+            i = lt + 1u64
+            continue
+        }
+        let tag = std.text.lower(raw[name_start..name_end].clone())
+        if is_close {
+            if is_allowed_html_tag(tag) && !is_void_html_tag(tag) {
+                out.push_str("</")
+                out.push_str(tag)
+                out.push_byte('>')
+            }
+            i = tag_end + 1u64
+            continue
+        }
+        if is_stripped_with_content_tag(tag) {
+            let self_close = tag_end > name_end && raw.byte(tag_end - 1u64) == '/'
+            if self_close || tag == "embed" || tag == "frame" {
+                i = tag_end + 1u64
+            } else {
+                i = find_closing_tag_ci(raw, tag_end + 1u64, tag)
+            }
+            continue
+        }
+        if !is_allowed_html_tag(tag) {
+            i = tag_end + 1u64
+            continue
+        }
+        let attrs = parse_html_attrs(raw, name_end, tag_end)
+        if tag == "input" {
+            let is_cb = false
+            let is_checked = false
+            for ai in 0..attrs.len() {
+                let (k, v, _is_bool) = attrs[ai]
+                if k == "type" && std.text.lower(v) == "checkbox" { is_cb = true }
+                if k == "checked" { is_checked = true }
+            }
+            if is_cb {
+                if is_checked {
+                    out.push_str("<input type=\"checkbox\" checked disabled>")
+                } else {
+                    out.push_str("<input type=\"checkbox\" disabled>")
+                }
+            }
+            i = tag_end + 1u64
+            continue
+        }
+        out.push_byte('<')
+        out.push_str(tag)
+        for ai in 0..attrs.len() {
+            let (k, v_raw, is_bool) = attrs[ai]
+            if k == "style" || k.starts_with("on") { continue }
+            let v = html.decode_entities(v_raw)
+            if k == "class" {
+                let filtered = filter_classes(tag, v)
+                if !filtered.is_empty() {
+                    out.push_str(" class=\"")
+                    html.escape_attr_into(filtered, mut out)
+                    out.push_byte('"')
+                }
+                continue
+            }
+            if tag == "a" && k == "href" {
+                if is_safe_href(v) {
+                    out.push_str(" href=\"")
+                    html.escape_attr_into(v.trim(), mut out)
+                    out.push_byte('"')
+                }
+                continue
+            }
+            if tag == "img" && k == "src" {
+                if rewrite_brain_img_src(v, brain_assets) is .Some(safe_src) {
+                    out.push_str(" src=\"")
+                    html.escape_attr_into(safe_src, mut out)
+                    out.push_byte('"')
+                }
+                continue
+            }
+            let allow_attr = if k == "title" { true }
+                else if k == "id" && (tag == "h1" || tag == "h2" || tag == "h3" || tag == "h4" || tag == "h5" || tag == "h6" || tag == "li" || tag == "a") { true }
+                else if tag == "img" && (k == "alt" || k == "width" || k == "height" || k == "loading" || k == "decoding") { true }
+                else if tag == "pre" && (k == "tabindex" || k == "data-language") { true }
+                else if tag == "a" && (k == "aria-label" || k == "aria-describedby" || k == "data-footnote-ref" || k == "data-footnote-backref") { true }
+                else if tag == "section" && k == "data-footnotes" { true }
+                else if (tag == "th" || tag == "td") && (k == "align" || k == "colspan" || k == "rowspan") { true }
+                else if tag == "ol" && (k == "start" || k == "type") { true }
+                else if tag == "details" && k == "open" { true }
+                else { false }
+            if !allow_attr { continue }
+            if is_bool && (k == "open" || k == "data-footnote-ref" || k == "data-footnotes") {
+                out.push_byte(' ')
+                out.push_str(k)
+            } else {
+                out.push_byte(' ')
+                out.push_str(k)
+                out.push_str("=\"")
+                html.escape_attr_into(v, mut out)
+                out.push_byte('"')
+            }
+        }
+        out.push_byte('>')
+        i = tag_end + 1u64
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+// ── Heading ID injection & ToC extraction ────────────────────────────────────
+
+priv fn strip_inner_tags(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    let i: u64 = 0u64
+    let n = s.len()
+    while i < n {
+        if s.byte(i) == '<' {
+            let close = s.find_from(">", i + 1u64) ?? n
+            if close < n { i = close + 1u64; continue }
+        }
+        out.push_byte(s.byte(i))
+        i += 1u64
+    }
+    html.decode_entities(std.text.from_utf8_lossy(out.view_of())).trim()
+}
+
+priv fn add_heading_ids_and_toc(markup: str) -> RenderedMarkdown {
+    let out = std.bytes.Bytes.with_capacity(markup.len() + 256u64)
+    let headings: Vec<TocHeading> = []
+    let used = Map.new<str, u64>()
+    let n = markup.len()
+    let i: u64 = 0u64
+    while i < n {
+        let hit = markup.find_from("<h", i) ?? n
+        if hit > i { out.push_str(markup[i..hit]) }
+        if hit == n { break }
+        if hit + 3u64 < n {
+            let d = markup.byte(hit + 2u64)
+            let next = markup.byte(hit + 3u64)
+            if d >= '1' && d <= '6' && (next == '>' || next == ' ') {
+                let open_end = markup.find_from(">", hit + 3u64) ?? n
+                let close_tag = "</h${d - '0'}>"
+                let close_pos = markup.find_from(close_tag, open_end + 1u64) ?? n
+                if open_end < n && close_pos < n {
+                    let open_str = markup[hit..(open_end + 1u64)].clone()
+                    let inner = markup[(open_end + 1u64)..close_pos].clone()
+                    if open_str.contains("id=\"") {
+                        out.push_str(markup[hit..(close_pos + close_tag.len())])
+                        i = close_pos + close_tag.len()
+                        continue
+                    }
+                    let plain = strip_inner_tags(inner)
+                    let base = slugify_heading(plain)
+                    let slug = if base.is_empty() { "section" } else { base }
+                    let final_slug = if used.lookup(slug) is .Some(cnt) {
+                        used.insert(slug.clone(), cnt + 1u64)
+                        "${slug}-${cnt}"
+                    } else {
+                        used.insert(slug.clone(), 1u64)
+                        slug.clone()
+                    }
+                    let depth = d - '0'
+                    if (depth == 2u8 || depth == 3u8) && !plain.is_empty() {
+                        headings.push(TocHeading { depth, slug: final_slug.clone(), text: plain })
+                    }
+                    let attr_tail = markup[(hit + 3u64)..open_end].clone()
+                    out.push_str("<h")
+                    out.push_byte(d)
+                    out.push_str(" id=\"")
+                    html.escape_attr_into(final_slug, mut out)
+                    out.push_byte('"')
+                    out.push_str(attr_tail)
+                    out.push_byte('>')
+                    out.push_str(inner)
+                    out.push_str(close_tag)
+                    i = close_pos + close_tag.len()
+                    continue
+                }
+            }
+        }
+        out.push_str("<h")
+        i = hit + 2u64
+    }
+    RenderedMarkdown {
+        html: std.text.from_utf8_lossy(out.view_of()),
+        headings,
+    }
+}
+
+pub fn render_markdown(src: str, brain_assets: Map<str, str>) -> RenderedMarkdown {
+    let with_fn = render_markdown_with_footnotes(src)
+    let highlighted = highlight_code_blocks(with_fn)
+    let clean = sanitize_html(highlighted, brain_assets)
+    add_heading_ids_and_toc(clean)
+}

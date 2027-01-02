@@ -15,3 +15,4 @@ jobs:
     uses: huynle/.github/.github/workflows/container-release.yml@v1
     with:
       image: ghcr.io/huynle/huynle.com
+      runner: ubuntu-latest # Blood's Linux compiler needs AVX2 (x86-64-v3); amos (Xeon E5-2670) has none

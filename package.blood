@@ -1,0 +1,33 @@
+Package {
+    name: "huynle_site"
+    version: "0.1.0"
+    toolchain: "0.0.26"
+    src: "site"
+    entry: "huynle_site.main"
+    caps: [.Fs, .Stdio, .Env]
+    test_caps: [.Fs, .Env, .Stdio]
+    deps: [
+        Dep {
+            name: "web"
+            source: .Git {
+                url: "https://github.com/anomalyco/blood-web"
+                rev: "7455e0ebf55a8fe4691380ed100dc1eef2054687"
+                path: "pkg/web"
+            }
+            caps: []
+        }
+        Dep {
+            name: "web.build"
+            source: .Git {
+                url: "https://github.com/anomalyco/blood-web"
+                rev: "7455e0ebf55a8fe4691380ed100dc1eef2054687"
+                path: "pkg/web/build"
+            }
+            caps: [.Fs, .Stdio]
+        }
+        Dep { name: "md", source: .Blood, caps: [] }
+        Dep { name: "html", source: .Blood, caps: [] }
+        Dep { name: "syntax", source: .Blood, caps: [] }
+        Dep { name: "yaml", source: .Blood, caps: [] }
+    ]
+}
