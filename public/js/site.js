@@ -618,6 +618,9 @@
         } else if (e.key === 'ArrowUp') {
           e.preventDefault();
           updateSelection(selectedIdx - 1);
+        } else if (e.key === 'Escape') {
+          e.preventDefault(); // a search field would only clear its text on the first press
+          modal.close();
         } else if (e.key === 'Enter') {
           const rows = modalResults.querySelectorAll('.search-result a');
           const target = rows[selectedIdx >= 0 ? selectedIdx : 0];
