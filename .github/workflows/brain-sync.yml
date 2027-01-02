@@ -38,7 +38,7 @@ env:
 jobs:
   sync:
     name: Export Brain → PR
-    runs-on: [self-hosted, amos]
+    runs-on: ubuntu-latest # Blood's Linux compiler needs AVX2 (x86-64-v3); amos (Xeon E5-2670) has none
     timeout-minutes: 20
     permissions:
       contents: write # push the brain-sync branch (only in the push step; see persist-credentials)
@@ -202,7 +202,7 @@ jobs:
             core.notice(`Sync PR: ${context.serverUrl}/${owner}/${repo}/pull/${pr.number} (head ${process.env.HEAD_SHA.slice(0, 7)})`);
             core.setOutput('number', String(pr.number));
 
-  # Waits for CI on a GitHub-hosted runner so it doesn't hold one of the self-hosted runners ci.yml needs.
+  # Waits for CI, then merges and releases.
   automerge:
     name: Auto-merge generated-only sync PR, then release
     needs: sync

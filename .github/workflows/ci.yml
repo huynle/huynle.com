@@ -16,7 +16,7 @@ concurrency:
 jobs:
   site:
     name: Check, test, build, verify
-    runs-on: [self-hosted, amos]
+    runs-on: ubuntu-latest # Blood's Linux compiler needs AVX2 (x86-64-v3); amos (Xeon E5-2670) has none
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.2.2
@@ -64,7 +64,7 @@ jobs:
 
   image:
     name: Docker build (no push)
-    runs-on: [self-hosted, amos]
+    runs-on: ubuntu-latest # Blood's Linux compiler needs AVX2 (x86-64-v3); amos (Xeon E5-2670) has none
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.2.2
